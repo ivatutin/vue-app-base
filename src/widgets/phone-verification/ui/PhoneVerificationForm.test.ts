@@ -48,23 +48,40 @@ describe('PhoneVerificationForm — гейтинг по настройкам (AD
   it('сбой GET /settings/public → fallback считается готовым, форма активна (не заблокирована)', async () => {
     // Регрессия: раньше fallback оставлял loaded=false, и canSend навсегда
     // блокировал отправку — вход по телефону ломался из-за одного упавшего запроса.
+    const post = vi.fn(async () => ({
+      challengeId: 'call_1',
+      channel: 'phone',
+      method: 'call',
+      callTo: '+7 (800) 500-8275',
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      cooldownSeconds: 60,
+      otpFallback: false,
+    }))
     setHttpClient({
       get: vi.fn(async () => {
         throw new Error('network down')
       }),
-      post: vi.fn(),
+      post,
     } as unknown as HttpClient)
 
     const wrapper = mount(PhoneVerificationForm, { props: { purpose: 'sign-in' } })
     await vi.waitFor(() => {
-      expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Позвонить')
     })
 
-    // Форма активна: после загрузки fallback-канал 'call' → кнопка «Позвонить»
-    // существует (гейтинг «канал не определён» не заблокировал отправку навсегда).
-    expect(wrapper.text()).not.toContain('отключены')
+    // Валидный номер → кнопка активна (гейтинг «канал не определён» снят fallback'ом),
+    // клик реально уходит в звонковый канал.
+    await wrapper.find('input').setValue('+79991234567')
+    const callButton = wrapper.findAll('button').find(button => button.text() === 'Позвонить')!
+    expect(callButton.attributes('disabled')).toBeUndefined()
+
+    await callButton.trigger('click')
     await vi.waitFor(() => {
-      expect(wrapper.text()).toContain('Позвонить')
+      expect(post).toHaveBeenCalledWith(
+        '/auth/phone/call',
+        { phone: '+79991234567', purpose: 'sign-in' },
+        { auth: false },
+      )
     })
   })
 })
