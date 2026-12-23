@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type ContactChangeStatusDto, fetchContactChangeStatus, useContactChangeStore } from '@/entities/contact-change'
 import { fetchPublicSettings } from '@/entities/settings/api/settings.api'
-import { HttpError } from '@/shared/api'
+import { ErrorCode, HttpError } from '@/shared/api'
 import ContactChangeCard from './ContactChangeCard.vue'
 
 vi.mock('@/entities/settings/api/settings.api', () => ({
@@ -261,5 +261,30 @@ describe('ContactChangeCard: сценарий смены контакта', () =
 
     expect(mockedVerify).toHaveBeenCalledWith({ newCode: undefined })
     expect(routerReplace).toHaveBeenCalledWith('/auth/login')
+  })
+
+  it('CallVerificationPending (контракт v1.10) → hint с остатком окна, а не ошибка', async () => {
+    const store = useContactChangeStore()
+    store.startChallenge(requestChallenge({ requiresOldChallenge: true, oldMethod: 'call', oldCallTo: '+7 (800) 500-0000' }))
+    mockedStatus.mockResolvedValue({
+      ...STATUS,
+      oldMethod: 'call',
+      oldStatus: 'pending',
+    })
+    mockedConfirmOld.mockRejectedValueOnce(new HttpError(
+      422,
+      'Unprocessable',
+      ErrorCode.CALL_VERIFICATION_PENDING,
+      'call not recorded yet',
+      { retryAfter: 45 },
+    ))
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(button => button.text() === 'Я позвонил — проверить')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Звонок пока не зафиксирован. Подождите через 45 сек')
   })
 })

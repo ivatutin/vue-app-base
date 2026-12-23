@@ -404,12 +404,12 @@ router.beforeEach((to) => {
 
 ```ts
 // src/entities/<x>/api/index.ts
-import { getHttpClient } from '@/shared/api'
+import { getHttpClient, parseDto } from '@/shared/api'
 
 export async function getX(): Promise<X> {
   const client = getHttpClient()
   const dto = await client.get<unknown>('/x')
-  // ... safeParse + mapper согласно ADR-0005
+  // ... parseDto + mapper согласно ADR-0005
 }
 ```
 

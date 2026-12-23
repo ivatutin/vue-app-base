@@ -15,6 +15,8 @@ const FALLBACK: PhoneSettingsDto = { sms: false, call: true, auth: true, default
 export const useSettingsStore = defineStore('settings', () => {
   const phone = ref<PhoneSettingsDto>({ ...FALLBACK })
   const loaded = ref(false)
+  /** Последняя загрузка упала — применён fallback (для диагностики/повторной попытки). */
+  const failed = ref(false)
   const loading = ref(false)
 
   let inflight: Promise<void> | null = null
@@ -32,12 +34,14 @@ export const useSettingsStore = defineStore('settings', () => {
     try {
       const settings = await fetchPublicSettings()
       phone.value = settings.phone
-      loaded.value = true
+      failed.value = false
     } catch {
-      // Держим последние известные/fallback-значения: сбой настроек не должен
-      // ломать вход. Выключенные каналы бэкенд всё равно откажет 403.
+      // Сбой настроек не должен ломать вход: применяем fallback и считаем состояние
+      // готовым (`loaded=true`) — выключенные каналы бэкенд всё равно откажет ясным 403.
       phone.value = { ...FALLBACK }
+      failed.value = true
     } finally {
+      loaded.value = true
       loading.value = false
     }
   }
@@ -56,11 +60,13 @@ export const useSettingsStore = defineStore('settings', () => {
   function reset (): void {
     phone.value = { ...FALLBACK }
     loaded.value = false
+    failed.value = false
   }
 
   return {
     phone,
     loaded,
+    failed,
     loading,
     phoneAuthEnabled,
     smsEnabled,

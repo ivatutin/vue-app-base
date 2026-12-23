@@ -53,12 +53,15 @@ append-only). `version` — оптимистичная блокировка: п�
   стор с геттерами `phoneAuthEnabled`, `smsEnabled`, `callEnabled`, `hasChannelChoice`,
   `defaultMethod`; `ensureLoaded()` грузит раз за сессию (single-flight).
 - **Fallback** `{ sms: false, call: true, auth: true, default: 'call' }`: сбой `GET /settings/public`
-  не должен ломать вход — выключенные каналы бэкенд всё равно откажет ясным 403.
+  не должен ломать вход. Fallback применяется в `catch` и **считается готовым состоянием**
+  (`loaded=true`, признак сбоя — отдельный флаг `failed`): иначе форма телефона блокировалась бы
+  гейтом «канал ещё не определён» навсегда. Выключенные каналы бэкенд всё равно откажет ясным 403.
 - **Гейтинг по store, не по `otpFallback`** (поле парсится в DTO, но в домен не попадает):
   - `LoginPage`/`RegisterPage` — вкладка «Телефон» только при `phoneAuthEnabled`;
-  - `PhoneVerificationForm` — переключатель «код / звонок» только при `hasChannelChoice`
-    (`showDeliverySwitch`), канал по умолчанию — `settings.phone.default`, кнопка
-    «Получить код вместо звонка» — только при `smsEnabled`, предупреждение при `!phoneAuthEnabled`.
+  - `PhoneVerificationForm` — переключатель «код / звонок» только при `settings.hasChannelChoice`,
+    канал по умолчанию — `settings.phone.default`, кнопка
+    «Получить код вместо звонка» — только при `smsEnabled`, предупреждение при `!phoneAuthEnabled`;
+    отправка блокируется только пока настройки реально не загрузились (`loaded=false`).
 - **`/admin/settings`** — страница `AdminSettingsPage.vue` (permission `settings.manage`, только
   `admin`): `requested`/`effective`/`reasons` (перевод машинных причин — на клиенте), сохранение с
   `version`; `SettingConflict` → перечитать и повторить, `SettingInvalid` → текст по `details.reason`.

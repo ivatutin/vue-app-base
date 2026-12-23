@@ -44,4 +44,27 @@ describe('PhoneVerificationForm — гейтинг по настройкам (AD
     })
     expect(wrapper.find('input[type="tel"], input').exists()).toBe(false)
   })
+
+  it('сбой GET /settings/public → fallback считается готовым, форма активна (не заблокирована)', async () => {
+    // Регрессия: раньше fallback оставлял loaded=false, и canSend навсегда
+    // блокировал отправку — вход по телефону ломался из-за одного упавшего запроса.
+    setHttpClient({
+      get: vi.fn(async () => {
+        throw new Error('network down')
+      }),
+      post: vi.fn(),
+    } as unknown as HttpClient)
+
+    const wrapper = mount(PhoneVerificationForm, { props: { purpose: 'sign-in' } })
+    await vi.waitFor(() => {
+      expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false)
+    })
+
+    // Форма активна: после загрузки fallback-канал 'call' → кнопка «Позвонить»
+    // существует (гейтинг «канал не определён» не заблокировал отправку навсегда).
+    expect(wrapper.text()).not.toContain('отключены')
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Позвонить')
+    })
+  })
 })

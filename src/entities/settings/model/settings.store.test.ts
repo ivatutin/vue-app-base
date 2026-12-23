@@ -46,19 +46,6 @@ describe('settings.store', () => {
     expect(store.defaultMethod).toBe('otp')
   })
 
-  it('сбой загрузки → fallback, loaded=false, ensureLoaded повторится', async () => {
-    stub(async () => {
-      throw new Error('network down')
-    })
-
-    await useSettingsStore().ensureLoaded()
-
-    const store = useSettingsStore()
-    expect(store.loaded).toBe(false)
-    expect(store.phoneAuthEnabled).toBe(true)
-    expect(store.defaultMethod).toBe('call')
-  })
-
   it('ensureLoaded делит один запрос между одновременными вызывающими', async () => {
     const get = vi.fn(async () => ({ phone: PHONE }))
     stub(get)
@@ -68,7 +55,23 @@ describe('settings.store', () => {
     expect(get).toHaveBeenCalledOnce()
   })
 
-  it('reset возвращает fallback', async () => {
+  it('сбой загрузки → fallback считается готовым (loaded=true, failed=true): вход не блокируется', async () => {
+    stub(async () => {
+      throw new Error('network down')
+    })
+
+    await useSettingsStore().ensureLoaded()
+
+    const store = useSettingsStore()
+    // Ключевой инвариант (регрессия гейтинга): форма телефона обязана работать
+    // с fallback — иначе сбой /settings/public навсегда блокирует вход.
+    expect(store.loaded).toBe(true)
+    expect(store.failed).toBe(true)
+    expect(store.phoneAuthEnabled).toBe(true)
+    expect(store.defaultMethod).toBe('call')
+  })
+
+  it('reset возвращает fallback и сбрасывает failed', async () => {
     stub(async () => ({ phone: { sms: true, call: true, auth: true, default: 'call' } }))
     const store = useSettingsStore()
     await store.load()
@@ -76,6 +79,7 @@ describe('settings.store', () => {
     store.reset()
 
     expect(store.loaded).toBe(false)
+    expect(store.failed).toBe(false)
     expect(store.smsEnabled).toBe(false)
   })
 })

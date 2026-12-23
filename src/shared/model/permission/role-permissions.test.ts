@@ -19,6 +19,12 @@ describe('rolesToPermissions', () => {
     expect(perms.filter(p => p === 'user.read')).toHaveLength(1)
   })
 
+  it('manager без settings.manage: админка настроек — только admin (контракт v1.9, ADR-0026)', () => {
+    const perms = rolesToPermissions(['manager'])
+    expect(perms).not.toContain('settings.manage')
+    expect(rolesToPermissions(['admin'])).toContain('settings.manage')
+  })
+
   it('неизвестная роль молча игнорируется', () => {
     expect(rolesToPermissions(['ghost'])).toEqual([])
     expect(rolesToPermissions(['ghost', 'user'])).toEqual(['user.read'])
