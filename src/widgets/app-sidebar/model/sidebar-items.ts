@@ -30,6 +30,7 @@ export const sidebarSections: SidebarSection[] = [
     items: [
       { label: 'Пользователи', to: '/users', permission: 'user.read', icon: 'mdi-account' },
       { label: 'Роли', to: '/roles', permission: 'role.manage', icon: 'mdi-shield' },
+      { label: 'Настройки', to: '/admin/settings', permission: 'settings.manage', icon: 'mdi-tune' },
     ],
   },
   {

@@ -9,7 +9,7 @@ import type { PermissionCode } from './permission.schema'
  * Неизвестные роли молча игнорируются (no permissions).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<string, readonly PermissionCode[]>> = {
-  admin: ['user.read', 'user.update', 'user.delete', 'role.manage'],
+  admin: ['user.read', 'user.update', 'user.delete', 'role.manage', 'settings.manage'],
   manager: ['user.read', 'user.update'],
   user: ['user.read'],
 }

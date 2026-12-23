@@ -14,6 +14,7 @@
  * Наружу отдаём только токен: в сторах он не хранится (ADR-0011 § Anti-patterns).
  */
   import { useOtpChallengeStore, usePhoneCallStore } from '@/entities/otp-challenge'
+  import { useSettingsStore } from '@/entities/settings'
   import { phoneSchema } from '@/shared/model/phone'
   import { Alert, Button, Checkbox, OtpInput, PhoneInput } from '@/shared/ui/base'
 
@@ -51,12 +52,23 @@
 
   const otp = useOtpChallengeStore()
   const call = usePhoneCallStore()
+  const settings = useSettingsStore()
 
   const phone = ref(props.initialPhone)
   const code = ref('')
   const acceptedTerms = ref(false)
   const delivery = ref<OtpDelivery>('otp')
   const submitting = ref(false)
+
+  // Канал подтверждения — по настройкам продукта (ADR-0026): выбор показываем
+  // только когда включены оба; иначе — предвыбранный бэкендом канал.
+  onMounted(async () => {
+    await settings.ensureLoaded()
+    delivery.value = settings.defaultMethod
+  })
+
+  /** Телефонная авторизация выключена целиком — форма не предложит мёртвый путь. */
+  const phoneAuthUnavailable = computed(() => settings.loaded && !settings.phoneAuthEnabled)
 
   const phoneValid = computed(() => phoneSchema.safeParse(phone.value).success)
   const termsOk = computed(() => !props.requireTerms || acceptedTerms.value)
@@ -188,6 +200,9 @@
 
 <template>
   <div class="space-y-4">
+    <Alert v-if="phoneAuthUnavailable" density="compact" kind="warning">
+      Вход и регистрация по телефону отключены — используйте email.
+    </Alert>
     <Alert v-if="otp.error || call.error" density="compact" kind="error">
       {{ otp.error ?? call.error }}
     </Alert>
@@ -199,7 +214,7 @@
     </Alert>
 
     <!-- Шаг 1: номер, канал подтверждения, согласие -->
-    <template v-if="step === 'phone'">
+    <template v-if="step === 'phone' && !phoneAuthUnavailable">
       <PhoneInput
         v-model="phone"
         :disabled="isBusy || disabled || lockPhone"
@@ -207,7 +222,7 @@
         required
       />
 
-      <div aria-label="Способ подтверждения" class="flex gap-2" role="radiogroup">
+      <div v-if="settings.hasChannelChoice" aria-label="Способ подтверждения" class="flex gap-2" role="radiogroup">
         <Button
           :aria-pressed="delivery === 'otp'"
           :disabled="isBusy || disabled"
@@ -320,6 +335,7 @@
           Позвонить снова
         </Button>
         <Button
+          v-if="settings.smsEnabled"
           :disabled="disabled"
           variant="outlined"
           @click="switchToOtp"

@@ -14,6 +14,7 @@
  * ключ Keycloak (`invalidPasswordMinLengthMessage`), а не готовая фраза.
  */
   import { z } from 'zod'
+  import { useSettingsStore } from '@/entities/settings'
   import { registerEmailFlow, registerPhoneFlow } from '@/processes/auth-flow'
   import { classifyFailure, ErrorCode, getErrorMessage, matchError } from '@/shared/api'
   import { emailSchema, passwordSchema } from '@/shared/model/credentials'
@@ -42,6 +43,17 @@
   })
 
   const router = useRouter()
+  const settings = useSettingsStore()
+
+  /**
+   * Вкладка «Телефон» доступна, только если админ не выключил оба канала
+   * (ADR-0026): иначе вкладка вела бы в тупик с `403 PhoneAuthDisabled`.
+   */
+  const phoneTabAvailable = computed(() => settings.phoneAuthEnabled)
+
+  onMounted(() => {
+    void settings.ensureLoaded()
+  })
 
   const tab = ref('email')
   const error = ref<string | null>(null)
@@ -158,7 +170,7 @@
       <Tabs v-model="tab">
         <TabsList class="mb-4">
           <TabsTrigger value="email">E-mail</TabsTrigger>
-          <TabsTrigger value="phone">Телефон</TabsTrigger>
+          <TabsTrigger v-if="phoneTabAvailable" value="phone">Телефон</TabsTrigger>
         </TabsList>
 
         <TabsContent class="space-y-4" value="email">
@@ -199,7 +211,7 @@
           </Checkbox>
         </TabsContent>
 
-        <TabsContent value="phone">
+        <TabsContent v-if="phoneTabAvailable" value="phone">
           <PhoneVerificationForm
             :disabled="loading"
             :pending="loading"

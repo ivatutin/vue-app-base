@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { useNotificationStore } from '@/entities/notification'
+  import { useSettingsStore } from '@/entities/settings'
   import { loginFlow, loginPhoneFlow } from '@/processes/auth-flow'
   import { getErrorMessage, HttpError } from '@/shared/api'
   import { emailSchema } from '@/shared/model/credentials'
@@ -28,6 +29,14 @@
   const router = useRouter()
   const route = useRoute()
   const notification = useNotificationStore()
+  const settings = useSettingsStore()
+
+  /**
+   * Вкладка «Телефон» живёт по настройкам продукта (ADR-0026): если админ выключил
+   * оба канала, телефонного входа нет — вкладку не показываем вообще, а не предлагаем
+   * форму, которая ответит `403 PhoneAuthDisabled`.
+   */
+  const phoneTabAvailable = computed(() => settings.phoneAuthEnabled)
 
   const tab = ref('email')
   const email = ref('')
@@ -49,6 +58,7 @@
    * заодно убирает `?reset` из URL, чтобы тост не повторялся при обновлении.
    */
   onMounted(() => {
+    void settings.ensureLoaded()
     if (route.query.reset === 'success') {
       notification.push({ kind: 'success', message: 'Пароль обновлён. Войдите с новым паролем.' })
       void router.replace({ name: '/auth/login' })
@@ -112,7 +122,7 @@
       <Tabs v-model="tab">
         <TabsList class="mb-4">
           <TabsTrigger value="email">E-mail</TabsTrigger>
-          <TabsTrigger value="phone">Телефон</TabsTrigger>
+          <TabsTrigger v-if="phoneTabAvailable" value="phone">Телефон</TabsTrigger>
         </TabsList>
 
         <TabsContent class="space-y-4" value="email">
@@ -134,7 +144,7 @@
           />
         </TabsContent>
 
-        <TabsContent value="phone">
+        <TabsContent v-if="phoneTabAvailable" value="phone">
           <PhoneVerificationForm
             :disabled="loading"
             :pending="loading"
