@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/entities/auth'
 import { useUserStore } from '@/entities/user'
-import { ErrorCode, HttpError, setHttpClient } from '@/shared/api'
+import { ErrorCode, HttpError, session, setHttpClient } from '@/shared/api'
 import { registerPhoneFlow } from './register-phone-flow'
 
 const TOKENS = { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 }
@@ -57,6 +57,8 @@ const VALID = { phone: '+79991234567', verificationToken: 'vt-1', acceptedTerms:
 describe('registerPhoneFlow', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    window.localStorage.clear()
+    session.clear()
   })
 
   it('sign-up/phone → применяет токены и грузит профиль', async () => {

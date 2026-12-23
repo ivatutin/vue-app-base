@@ -1,4 +1,5 @@
 import type { PermissionCode } from '@/shared/model/permission'
+import { classifyFailure, ErrorCode, matchError } from '@/shared/api'
 
 /**
  * Маршруты, на которые guard умеет перенаправлять.
@@ -56,4 +57,25 @@ export function resolveGuard (context: GuardContext): GuardTarget | undefined {
   }
 
   return undefined
+}
+
+/**
+ * Что делать guard'у, если сессия жива, а `fetchCurrentUser` упал.
+ *
+ * - `UserNotFound` — профиля нет: сессия бесполезна, очищаем и ведём на login;
+ * - `403 Forbidden` — сессия жива, не хватает роли: ведём на forbidden,
+ *   **не** разлогинивая (продуктовая семантика middleware);
+ * - сеть/5xx/битый ответ — не повод разлогинивать: токены сохранены
+ *   refresh-путём, страница покажет ошибку.
+ */
+export type ProfileFetchDecision = 'login' | 'forbidden' | 'none'
+
+export function resolveProfileFetchError (error: unknown): ProfileFetchDecision {
+  if (matchError(error, ErrorCode.USER_NOT_FOUND)) {
+    return 'login'
+  }
+  if (classifyFailure(error) === 'forbidden') {
+    return 'forbidden'
+  }
+  return 'none'
 }

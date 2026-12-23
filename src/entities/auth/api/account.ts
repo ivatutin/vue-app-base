@@ -1,4 +1,4 @@
-import { getHttpClient } from '@/shared/api'
+import { getHttpClient, parseDto } from '@/shared/api'
 import {
   changePasswordBodyDtoSchema,
   reauthBodyDtoSchema,
@@ -23,12 +23,7 @@ export async function requestReauth (password: string): Promise<ReauthChallenge>
   const body = reauthBodyDtoSchema.parse({ password })
   const raw = await getHttpClient().post<unknown>('/auth/reauth', body)
 
-  const parsed = reauthResponseDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return parsed.data
+  return parseDto(reauthResponseDtoSchema, raw)
 }
 
 /**

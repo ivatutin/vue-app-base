@@ -3,8 +3,10 @@ import type { Router } from 'vue-router'
 import { setupLayouts } from 'virtual:generated-layouts'
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
+import { useAuthStore } from '@/entities/auth'
 import { useUserStore } from '@/entities/user'
-import { resolveGuard } from './resolve-guard'
+import { session } from '@/shared/api'
+import { resolveGuard, resolveProfileFetchError } from './resolve-guard'
 
 export interface SetupRouterOptions {
   /**
@@ -49,7 +51,27 @@ export function setupRouter (app: App, options: SetupRouterOptions = {}): Router
     // отправляет залогиненного пользователя на login при каждом F5.
     await options.waitForSession?.()
 
+    const auth = useAuthStore()
     const userStore = useUserStore()
+
+    // Сессия жива, но профиль не загружен (bootstrap уступил после
+    // 403/UserNotFound): догоняем загрузку здесь, чтобы дать точный
+    // ответ — forbidden или login — а не «залогинься заново».
+    if (!to.meta.noAuth && !userStore.isAuthenticated && session.isUsable.value) {
+      try {
+        await userStore.fetchCurrentUser()
+      } catch (error) {
+        const decision = resolveProfileFetchError(error)
+        if (decision === 'login') {
+          auth.clearTokens()
+          userStore.reset()
+        }
+        if (decision === 'forbidden') {
+          return { name: '/system/forbidden' }
+        }
+      }
+    }
+
     const { isAuthenticated, isAuthorized } = storeToRefs(userStore)
 
     const target = resolveGuard({

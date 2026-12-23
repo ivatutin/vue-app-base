@@ -1,6 +1,5 @@
-import { logoutAll, useAuthStore } from '@/entities/auth'
-import { useUserStore } from '@/entities/user'
-import { peekQueryClient } from '@/shared/api'
+import { logoutAll } from '@/entities/auth'
+import { clearSessionState } from './reset'
 
 /**
  * «Выйти на всех устройствах» (v1.4, `POST /users/me/logout-all`).
@@ -10,17 +9,15 @@ import { peekQueryClient } from '@/shared/api'
  *    (`{ logoutAll: config }` в `handover/logout-all-frontend.md`): в этом случае
  *    сессию не трогаем и пробрасываем ошибку — иначе пользователь решит, что вышел,
  *    а refresh-токены останутся живы на других устройствах.
- * 2. **Потом локальный сброс** — токены, профиль, серверный кэш. `X-Reauth-Token`
- *    здесь не нужен: операция не может захватить аккаунт.
+ * 2. **Потом локальный сброс** — токены, профиль, контакт-смена, серверный кэш.
+ *    `X-Reauth-Token` здесь не нужен: операция не может захватить аккаунт.
  *
  * Сброс идёт **до** навигации: иначе guard успел бы дёрнуть `/users/me` уже
  * отозванным access-токеном и получить `401` в ответ на собственный выход.
- * Навигацию оставляем вызывающему коду (страница уводит на `/auth/login`).
+ * Навигацию оставляем вызывающему коду (страница уводит на `/auth/logout`).
  */
 export async function logoutAllFlow (): Promise<void> {
   await logoutAll()
 
-  useAuthStore().clearTokens()
-  useUserStore().reset()
-  peekQueryClient()?.clear()
+  clearSessionState()
 }

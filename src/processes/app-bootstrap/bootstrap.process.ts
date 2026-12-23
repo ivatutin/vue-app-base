@@ -2,7 +2,13 @@ import type { Router } from 'vue-router'
 import { useAuthStore } from '@/entities/auth'
 import { useBootstrapStore } from '@/entities/bootstrap'
 import { useUserStore } from '@/entities/user'
-import { classifyFailure, isRetryableFailure } from '@/shared/api'
+import {
+  classifyFailure,
+  ErrorCode,
+  isRetryableFailure,
+  matchError,
+  startProactiveRefresh,
+} from '@/shared/api'
 import { retryOn404, sleep } from '@/shared/lib/async'
 
 interface BootstrapContext {
@@ -67,9 +73,13 @@ export async function runBootstrapProcess (context?: BootstrapContext): Promise<
 
   try {
     auth.init()
+    // Проактивный refresh за 60 с до истечения и на возврате на вкладку.
+    // Хук сброса session-сторов регистрирует composition root (setup-http-client)
+    // до первых запросов.
+    startProactiveRefresh()
 
-    if (auth.isSessionActive) {
-      await restoreSession(user)
+    if (auth.isSessionUsable) {
+      await restoreSession(user, auth)
     }
   } catch (error) {
     const kind = classifyFailure(error)
@@ -101,7 +111,10 @@ export async function runBootstrapProcess (context?: BootstrapContext): Promise<
   bootstrap.finish()
 }
 
-async function restoreSession (user: ReturnType<typeof useUserStore>): Promise<void> {
+async function restoreSession (
+  user: ReturnType<typeof useUserStore>,
+  auth: ReturnType<typeof useAuthStore>,
+): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
       // 404 сразу после первого sign-in — гонка с асинхронным созданием
@@ -110,6 +123,20 @@ async function restoreSession (user: ReturnType<typeof useUserStore>): Promise<v
       await retryOn404(() => user.fetchCurrentUser(), { attempts: 3, delay: 500 })
       return
     } catch (error) {
+      // Профиля нет (удалён/сменился контракт): сессия бесполезна —
+      // очищаем токены и отдаём управление guard'у (уведёт на login).
+      if (matchError(error, ErrorCode.USER_NOT_FOUND)) {
+        auth.clearTokens()
+        user.reset()
+        return
+      }
+
+      // 403 — сессия жива, не хватает роли: это не отказ приложения.
+      // Guard догонит профиль и уведёт на /system/forbidden.
+      if (classifyFailure(error) === 'forbidden') {
+        return
+      }
+
       const delay = SILENT_RETRY_DELAYS_MS[attempt]
 
       if (delay === undefined || !isRetryableFailure(classifyFailure(error))) {

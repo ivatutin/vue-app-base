@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/entities/auth'
 import { useUserStore } from '@/entities/user'
-import { HttpError, setHttpClient } from '@/shared/api'
+import { HttpError, session, setHttpClient } from '@/shared/api'
 import { logoutAllFlow } from './logout-all-flow'
 
 const TOKENS = { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 }
@@ -28,6 +28,8 @@ function profile (): User {
 describe('logoutAllFlow', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    window.localStorage.clear()
+    session.clear()
   })
 
   it('успех: серверный отзыв, затем локальная очистка', async () => {

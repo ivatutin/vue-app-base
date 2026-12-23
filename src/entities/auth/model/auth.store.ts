@@ -1,41 +1,55 @@
-import { refreshTokens, signIn, signOut, type TokenPair } from '../api'
-import { tokenStorage } from '../lib/token-storage'
+import { refreshSession, session, SessionRefreshError } from '@/shared/api'
+import { signIn, signOut, type TokenPair } from '../api'
 
+/**
+ * Фасад над реактивной парой токенов из `shared/api/session`: стор не хранит
+ * токены сам, а отдаёт наружу ref'ы `session`, чтобы ни один потребитель не
+ * мог обойти единый путь «хранилище → интерсептор». Refresh живёт в
+ * `shared/api/refresh` (через `HttpClient.onUnauthorized`).
+ */
 export const useAuthStore = defineStore('auth', () => {
-  const accessToken = ref<string | null>(null)
-  const refreshToken = ref<string | null>(null)
+  const accessToken = session.accessToken
+  const refreshToken = session.refreshToken
   const isLoading = ref(false)
 
-  const isSessionActive = computed(() => !!accessToken.value)
+  const isSessionActive = computed(() => accessToken.value !== null)
+  /** Сессию можно восстановить: есть и access, и refresh. Guard смотрит сюда. */
+  const isSessionUsable = computed(() => accessToken.value !== null && refreshToken.value !== null)
 
   function init (): void {
-    accessToken.value = tokenStorage.getAccessToken()
-    refreshToken.value = tokenStorage.getRefreshToken()
+    session.load()
   }
 
   async function login (email: string, password: string): Promise<void> {
     isLoading.value = true
     try {
       const pair = await signIn(email, password)
-      applyTokens(pair.accessToken, pair.refreshToken)
+      session.setTokens(pair.accessToken, pair.refreshToken, pair.expiresIn)
     } finally {
       isLoading.value = false
     }
   }
 
+  /**
+   * Обновление сессии единым shared-путём (single-flight + межвкладочный лок).
+   * Сетевой отказ сохраняет токены — ошибка пробрасывается как `SessionRefreshError`.
+   */
   async function refresh (): Promise<void> {
-    const current = refreshToken.value
-    if (!current) {
-      clearTokens()
-      throw new Error('No refresh token available')
-    }
     isLoading.value = true
     try {
-      const pair = await refreshTokens(current)
-      applyTokens(pair.accessToken, pair.refreshToken)
-    } catch (error) {
-      clearTokens()
-      throw error
+      const result = await refreshSession()
+      if (result.outcome === 'refreshed') {
+        return
+      }
+      if (result.outcome === 'missing' || result.outcome === 'invalid') {
+        throw new SessionRefreshError(result.outcome, 'Сессия истекла — войдите заново.', result.error)
+      }
+      // Сеть/5xx: токены сохранены, пользователь остаётся в сессии.
+      throw new SessionRefreshError(
+        result.outcome,
+        'Не удалось обновить сессию: сервер недоступен. Попробуйте позже.',
+        result.error,
+      )
     } finally {
       isLoading.value = false
     }
@@ -44,7 +58,8 @@ export const useAuthStore = defineStore('auth', () => {
   /**
    * Локальная очистка сессии. Если есть refreshToken — отправляем
    * sign-out на бэк, но локальное состояние сбрасываем в любом
-   * случае (даже при сетевой ошибке). Сброс user-state — на caller'е.
+   * случае (даже при сетевой ошибке). Сброс user-state — на `onSessionExpired`
+   * (колбэк composition root), который срабатывает из `session.clear()`.
    */
   async function logout (): Promise<void> {
     const current = refreshToken.value
@@ -53,14 +68,8 @@ export const useAuthStore = defineStore('auth', () => {
         await signOut(current)
       }
     } finally {
-      clearTokens()
+      session.clear()
     }
-  }
-
-  function applyTokens (access: string, refresh: string): void {
-    accessToken.value = access
-    refreshToken.value = refresh
-    tokenStorage.setTokens(access, refresh)
   }
 
   /**
@@ -70,13 +79,11 @@ export const useAuthStore = defineStore('auth', () => {
    * в `processes/auth-flow`).
    */
   function applyTokenPair (pair: TokenPair): void {
-    applyTokens(pair.accessToken, pair.refreshToken)
+    session.setTokens(pair.accessToken, pair.refreshToken, pair.expiresIn)
   }
 
   function clearTokens (): void {
-    accessToken.value = null
-    refreshToken.value = null
-    tokenStorage.clear()
+    session.clear()
   }
 
   return {
@@ -84,6 +91,7 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken,
     isLoading,
     isSessionActive,
+    isSessionUsable,
     init,
     login,
     refresh,

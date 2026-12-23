@@ -1,7 +1,8 @@
 import type { GuardContext } from './resolve-guard'
 import type { PermissionCode } from '@/shared/model/permission'
 import { describe, expect, it } from 'vitest'
-import { resolveGuard } from './resolve-guard'
+import { HttpError } from '@/shared/api'
+import { resolveGuard, resolveProfileFetchError } from './resolve-guard'
 
 function context (overrides: Partial<GuardContext> = {}): GuardContext {
   return {
@@ -95,6 +96,25 @@ describe('resolveGuard', () => {
         hasPermission: () => false,
       }))
       expect(target).toBeUndefined()
+    })
+  })
+
+  describe('resolveProfileFetchError (сессия жива, профиль не загрузился)', () => {
+    it('UserNotFound → login (профиля нет, сессия бесполезна)', () => {
+      const err = new HttpError(404, 'Not Found', 'UserNotFound', 'user not found')
+      expect(resolveProfileFetchError(err)).toBe('login')
+    })
+
+    it('403 → forbidden (сессия жива, не хватает роли — не разлогинивать)', () => {
+      const err = new HttpError(403, 'Forbidden', 'Forbidden', 'Required role: admin')
+      expect(resolveProfileFetchError(err)).toBe('forbidden')
+    })
+
+    it('сеть/5xx → none (токены сохранены refresh-путём, не повод для редиректа)', () => {
+      expect(resolveProfileFetchError(HttpError.network(new TypeError('Failed to fetch')))).toBe('none')
+      expect(resolveProfileFetchError(
+        new HttpError(503, 'Service Unavailable', 'ServiceUnavailable', 'down'),
+      )).toBe('none')
     })
   })
 })

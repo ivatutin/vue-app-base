@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/entities/auth'
 import { useUserStore } from '@/entities/user'
-import { ErrorCode, HttpError, setHttpClient } from '@/shared/api'
+import { ErrorCode, HttpError, session, setHttpClient } from '@/shared/api'
 import { loginPhoneFlow } from './login-phone-flow'
 
 const TOKENS = { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300 }
@@ -50,6 +50,8 @@ function stubClient (options: { signIn?: unknown, signInFails?: Error } = {}) {
 describe('loginPhoneFlow', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    window.localStorage.clear()
+    session.clear()
   })
 
   it('sign-in/phone → применяет токены и грузит профиль', async () => {

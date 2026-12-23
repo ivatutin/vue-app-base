@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/entities/auth'
 import { useContactChangeStore } from '@/entities/contact-change'
 import { useUserStore } from '@/entities/user'
-import { ErrorCode, HttpError, setHttpClient } from '@/shared/api'
+import { ErrorCode, HttpError, session, setHttpClient } from '@/shared/api'
 import {
   cancelContactChangeFlow,
   requestContactChangeFlow,
@@ -21,6 +21,8 @@ const TOKENS = { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 
  */
 beforeEach(() => {
   sessionStorage.clear()
+  window.localStorage.clear()
+  session.clear()
 })
 
 const INPUT = {

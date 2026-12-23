@@ -1,6 +1,6 @@
 import type { Email, Password } from '@/shared/model/credentials'
 import type { Phone } from '@/shared/model/phone'
-import { getHttpClient, HttpError } from '@/shared/api'
+import { getHttpClient, HttpError, parseDto } from '@/shared/api'
 import {
   forgotPasswordBodyDtoSchema,
   resendVerifyEmailBodyDtoSchema,
@@ -41,12 +41,7 @@ export async function signUpEmail (input: SignUpEmailInput): Promise<boolean> {
   const body = signUpEmailBodyDtoSchema.parse(input)
   const raw = await getHttpClient().post<unknown>('/auth/sign-up/email', body, { auth: false })
 
-  const parsed = signUpEmailResponseDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return parsed.data.verifyEmailSent
+  return parseDto(signUpEmailResponseDtoSchema, raw).verifyEmailSent
 }
 
 /**
@@ -86,12 +81,7 @@ export async function signUpPhone (input: SignUpPhoneInput): Promise<TokenPair> 
     timeoutMs: 60_000,
   })
 
-  const parsed = signUpPhoneResponseDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return parsed.data.tokens
+  return parseDto(signUpPhoneResponseDtoSchema, raw).tokens
 }
 
 /**
@@ -102,12 +92,7 @@ export async function signInPhone (phone: Phone, verificationToken: string): Pro
   const body = signInPhoneBodyDtoSchema.parse({ phone, verificationToken })
   const raw = await getHttpClient().post<unknown>('/auth/sign-in/phone', body, { auth: false })
 
-  const parsed = tokenPairDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return parsed.data
+  return parseDto(tokenPairDtoSchema, raw)
 }
 
 /**
@@ -130,17 +115,7 @@ export async function signIn (email: string, password: string): Promise<TokenPai
     { email, password },
     { auth: false },
   )
-  return parse(raw)
-}
-
-export async function refreshTokens (refreshToken: string): Promise<TokenPair> {
-  const client = getHttpClient()
-  const raw = await client.post<unknown>(
-    '/auth/refresh',
-    { refreshToken },
-    { auth: false },
-  )
-  return parse(raw)
+  return parseDto(tokenPairDtoSchema, raw)
 }
 
 export async function signOut (refreshToken: string): Promise<void> {
@@ -154,12 +129,4 @@ export async function signOut (refreshToken: string): Promise<void> {
       throw error
     }
   }
-}
-
-function parse (raw: unknown): TokenPair {
-  const result = tokenPairDtoSchema.safeParse(raw)
-  if (!result.success) {
-    throw result.error
-  }
-  return result.data
 }

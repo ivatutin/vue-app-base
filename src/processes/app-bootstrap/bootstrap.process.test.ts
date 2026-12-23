@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { useAuthStore } from '@/entities/auth'
 import { useBootstrapStore } from '@/entities/bootstrap'
 import { useUserStore } from '@/entities/user'
-import { HttpError } from '@/shared/api'
+import { HttpError, session } from '@/shared/api'
 import { _resetBootstrapForTests, runBootstrapProcess, whenSessionRestored } from './bootstrap.process'
 
 /** Разрешён ли промис — без ожидания, чтобы проверить «guard всё ещё заблокирован». */
@@ -27,6 +27,8 @@ describe('runBootstrapProcess', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     _resetBootstrapForTests()
+    window.localStorage.clear()
+    session.clear()
   })
 
   afterEach(() => {
@@ -69,6 +71,43 @@ describe('runBootstrapProcess', () => {
     expect(bootstrap.isReady).toBe(true)
     expect(bootstrap.isFailed).toBe(false)
     // Guard разблокирован — иначе приложение зависло бы на прелоадере.
+    expect(await isResolved(whenSessionRestored())).toBe(true)
+  })
+
+  it('403 → ready, не fail: сессия жива, guard уведёт на /system/forbidden', async () => {
+    const auth = withSession()
+    const user = useUserStore()
+    vi.spyOn(user, 'fetchCurrentUser').mockRejectedValue(
+      new HttpError(403, 'Forbidden', 'Forbidden', 'Required role: admin'),
+    )
+
+    await runBootstrapProcess()
+
+    const bootstrap = useBootstrapStore()
+    expect(bootstrap.isReady).toBe(true)
+    expect(bootstrap.isFailed).toBe(false)
+    // Токены не трогаем: пользователя различаем по роли, а не разлогиниваем.
+    expect(auth.isSessionActive).toBe(true)
+    expect(await isResolved(whenSessionRestored())).toBe(true)
+  })
+
+  it('UserNotFound → ready + очистка токенов: профиля нет, сессия бесполезна', async () => {
+    vi.useFakeTimers()
+    const auth = withSession()
+    const user = useUserStore()
+    vi.spyOn(user, 'fetchCurrentUser').mockRejectedValue(
+      new HttpError(404, 'Not Found', 'UserNotFound', 'user not found'),
+    )
+
+    const promise = runBootstrapProcess()
+    await vi.runAllTimersAsync()
+    await promise
+
+    const bootstrap = useBootstrapStore()
+    expect(bootstrap.isReady).toBe(true)
+    expect(bootstrap.isFailed).toBe(false)
+    expect(auth.accessToken).toBeNull()
+    expect(auth.refreshToken).toBeNull()
     expect(await isResolved(whenSessionRestored())).toBe(true)
   })
 

@@ -1,4 +1,4 @@
-import { requestReauth, useAuthStore } from '@/entities/auth'
+import { requestReauth } from '@/entities/auth'
 import {
   cancelContactChange,
   type ContactChannel,
@@ -6,8 +6,8 @@ import {
   useContactChangeStore,
   verifyContactChange,
 } from '@/entities/contact-change'
-import { useUserStore } from '@/entities/user'
-import { ErrorCode, matchError, peekQueryClient } from '@/shared/api'
+import { ErrorCode, matchError } from '@/shared/api'
+import { clearSessionState } from './reset'
 
 export interface RequestContactChangeFlowInput {
   /** Текущий пароль: из него бэкенд делает одноразовый `reauthToken`. */
@@ -83,9 +83,7 @@ export async function verifyContactChangeFlow (codes: {
 
   store.reset()
 
-  useAuthStore().clearTokens()
-  useUserStore().reset()
-  peekQueryClient()?.clear()
+  clearSessionState()
 }
 
 /**
