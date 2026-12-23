@@ -17,6 +17,9 @@ export const ErrorCode = {
   INVALID_CREDENTIALS: 'InvalidCredentials',
   // Общий отказ токена: истёк / отозван / не тот клиент (контракт v1.1, ADR-0018)
   INVALID_TOKEN: 'InvalidToken',
+  // Запрос без валидной аутентификации (контракт v1.8): нет заголовка Authorization,
+  // пустой/битый токен. Отличать от InvalidToken (невалидный/просроченный/отозванный токен).
+  UNAUTHORIZED: 'Unauthorized',
   // Нет прав: RolesGuard отказал по роли, `{"error":"Forbidden","message":"Required role: admin"}`
   // (контракт v1.5, 19.10.2026). 403 больше не значит «сессия истекла».
   FORBIDDEN: 'Forbidden',
@@ -62,6 +65,28 @@ export const ErrorCode = {
   // Social / federated
   SOCIAL_AUTH_FAILED: 'SocialAuthFailed',
   PROVIDER_ACCOUNT_LINKED: 'ProviderAccountLinked',
+
+  // Phone channels & product settings (контракт v1.9, ADR-0026)
+  // Оба канала подтверждения телефона выключены админом: вход/регистрация по
+  // телефону недоступны целиком, остаётся email.
+  PHONE_AUTH_DISABLED: 'PhoneAuthDisabled',
+  // Конкретный канал выключен (`details.channel` = sms|call): другой канал может работать.
+  VERIFICATION_CHANNEL_DISABLED: 'VerificationChannelDisabled',
+  // Значение настройки отвергнуто схемой или инвариантом (`details.reason`).
+  SETTING_INVALID: 'SettingInvalid',
+  // Настройку изменили в другой сессии — перечитать и повторить.
+  SETTING_CONFLICT: 'SettingConflict',
+
+  // Контракт v1.10: шаги мастера смены контакта (ADR-0017 ред. 3).
+  // Звонок ещё не зафиксирован провайдером; `details.retryAfter` — сколько ждать.
+  CALL_VERIFICATION_PENDING: 'CallVerificationPending',
+  // Смену пытаются применить, не подтвердив текущий контакт (шаг 1).
+  OLD_CONTACT_NOT_VERIFIED: 'OldContactNotVerified',
+
+  // Контракт v1.12: номер подтверждён (код/звонок), но аккаунта с ним нет.
+  // Отдаётся только после предъявления verificationToken — anti-enumeration не нарушен,
+  // поэтому UI честно предлагает регистрацию, а не «неверные данные».
+  PHONE_NOT_REGISTERED: 'PhoneNotRegistered',
 } as const
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare -- идиоматичный TS-паттерн: const + одноимённый type живут в разных namespace
@@ -88,6 +113,7 @@ export function matchError (err: unknown, code: ErrorCode): boolean {
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.INVALID_CREDENTIALS]: 'Неверные учётные данные',
   [ErrorCode.INVALID_TOKEN]: 'Сессия истекла, войдите снова',
+  [ErrorCode.UNAUTHORIZED]: 'Требуется вход в аккаунт',
   [ErrorCode.FORBIDDEN]: 'Недостаточно прав для этого действия',
   [ErrorCode.SERVICE_UNAVAILABLE]: 'Сервис временно недоступен — повторите позже',
   [ErrorCode.PROFILE_NAME_INVALID]: 'Проверьте имя: оно не должно быть пустым и не может содержать запрещённые символы',
@@ -116,6 +142,16 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
 
   [ErrorCode.SOCIAL_AUTH_FAILED]: 'Не удалось войти через провайдера',
   [ErrorCode.PROVIDER_ACCOUNT_LINKED]: 'Этот аккаунт уже связан с другим пользователем',
+
+  [ErrorCode.PHONE_AUTH_DISABLED]: 'Вход и регистрация по телефону отключены — используйте email',
+  [ErrorCode.VERIFICATION_CHANNEL_DISABLED]: 'Этот способ подтверждения номера отключён',
+  [ErrorCode.SETTING_INVALID]: 'Значение настройки недопустимо',
+  [ErrorCode.SETTING_CONFLICT]: 'Настройку изменили в другой сессии — обновите страницу',
+
+  [ErrorCode.CALL_VERIFICATION_PENDING]: 'Звонок пока не подтверждён — позвоните и подождите пару секунд',
+  [ErrorCode.OLD_CONTACT_NOT_VERIFIED]: 'Сначала подтвердите текущий контакт',
+
+  [ErrorCode.PHONE_NOT_REGISTERED]: 'Номер не зарегистрирован — создайте аккаунт',
 }
 
 const ERROR_CODE_VALUES = new Set<string>(Object.values(ErrorCode))
@@ -153,11 +189,16 @@ export function getErrorMessage (err: unknown): string {
 }
 
 /**
- * Прочитать `details.retryAfter` (секунды) для OTP_RATE_LIMITED ошибки.
- * Возвращает `null` если это не rate-limit или payload не содержит retryAfter.
+ * Прочитать `details.retryAfter` (секунды) для ошибок, несущих срок ожидания.
+ * Возвращает `null` если код не из набора или payload не содержит retryAfter.
+ *
+ * Два кода несут срок: `OtpRateLimited` (когда можно повторить отправку) и
+ * `CallVerificationPending` (сколько осталось до конца окна звонка, контракт v1.10).
  */
 export function getRetryAfter (err: unknown): number | null {
-  if (!matchError(err, ErrorCode.OTP_RATE_LIMITED)) {
+  const carriesRetryAfter = matchError(err, ErrorCode.OTP_RATE_LIMITED)
+    || matchError(err, ErrorCode.CALL_VERIFICATION_PENDING)
+  if (!carriesRetryAfter) {
     return null
   }
   const details = (err as HttpError).details

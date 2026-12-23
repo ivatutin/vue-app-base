@@ -103,6 +103,14 @@ describe('getRetryAfter', () => {
     expect(getRetryAfter(err)).toBe(60)
   })
 
+  it('читает retryAfter из details CALL_VERIFICATION_PENDING (контракт v1.10)', () => {
+    // Звонок ещё не зафиксирован провайдером: seconds до конца окна звонка.
+    const err = new HttpError(422, 'Unprocessable', ErrorCode.CALL_VERIFICATION_PENDING, 'msg', {
+      retryAfter: 45,
+    })
+    expect(getRetryAfter(err)).toBe(45)
+  })
+
   it('возвращает null если errorName другой', () => {
     const err = new HttpError(422, 'Unprocessable', ErrorCode.OTP_INVALID, 'msg', {
       retryAfter: 60,
@@ -114,6 +122,7 @@ describe('getRetryAfter', () => {
     expect(getRetryAfter(new HttpError(422, 'X', ErrorCode.OTP_RATE_LIMITED, 'm'))).toBeNull()
     expect(getRetryAfter(new HttpError(422, 'X', ErrorCode.OTP_RATE_LIMITED, 'm', { foo: 1 }))).toBeNull()
     expect(getRetryAfter(new HttpError(422, 'X', ErrorCode.OTP_RATE_LIMITED, 'm', { retryAfter: 'soon' }))).toBeNull()
+    expect(getRetryAfter(new HttpError(422, 'X', ErrorCode.CALL_VERIFICATION_PENDING, 'm'))).toBeNull()
   })
 
   it('возвращает null для не-HttpError', () => {
@@ -127,6 +136,30 @@ describe('ERROR_MESSAGES', () => {
     const codes = Object.values(ErrorCode)
     for (const code of codes) {
       expect(ERROR_MESSAGES[code]).toBeTypeOf('string')
+      expect(ERROR_MESSAGES[code].length).toBeGreaterThan(0)
+    }
+  })
+
+  it('в реестре нет кодов v1.11 (streamer-request) и видео-кодов', () => {
+    const codes = Object.values(ErrorCode)
+    expect(codes.some(code => code.startsWith('Streamer'))).toBe(false)
+    expect(codes.some(code => code.startsWith('Recording'))).toBe(false)
+  })
+
+  it('новые коды v1.8–v1.12 матчатся и имеют текст (contract core set)', () => {
+    const additions: Array<[ErrorCode, number]> = [
+      [ErrorCode.UNAUTHORIZED, 401],
+      [ErrorCode.PHONE_AUTH_DISABLED, 403],
+      [ErrorCode.VERIFICATION_CHANNEL_DISABLED, 403],
+      [ErrorCode.SETTING_INVALID, 422],
+      [ErrorCode.SETTING_CONFLICT, 409],
+      [ErrorCode.CALL_VERIFICATION_PENDING, 422],
+      [ErrorCode.OLD_CONTACT_NOT_VERIFIED, 422],
+      [ErrorCode.PHONE_NOT_REGISTERED, 404],
+    ]
+    for (const [code, status] of additions) {
+      const err = new HttpError(status, 'X', code, 'raw')
+      expect(matchError(err, code), code).toBe(true)
       expect(ERROR_MESSAGES[code].length).toBeGreaterThan(0)
     }
   })
