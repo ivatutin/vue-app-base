@@ -61,7 +61,9 @@
   const submitting = ref(false)
 
   // Канал подтверждения — по настройкам продукта (ADR-0026): выбор показываем
-  // только когда включены оба; иначе — предвыбранный бэкендом канал.
+  // только когда включены оба; иначе — предвыбранный бэкендом канал. Пока
+  // настройки не загружены, канал неизвестен — отправку блокируем, чтобы не
+  // слать SMS при выключенном канале (бэк всё равно ответит 403).
   onMounted(async () => {
     await settings.ensureLoaded()
     delivery.value = settings.defaultMethod
@@ -69,6 +71,9 @@
 
   /** Телефонная авторизация выключена целиком — форма не предложит мёртвый путь. */
   const phoneAuthUnavailable = computed(() => settings.loaded && !settings.phoneAuthEnabled)
+
+  /** Канал ещё не определён (настройки грузятся) — кнопка отправки ждёт. */
+  const channelNotReady = computed(() => !settings.loaded)
 
   const phoneValid = computed(() => phoneSchema.safeParse(phone.value).success)
   const termsOk = computed(() => !props.requireTerms || acceptedTerms.value)
@@ -89,7 +94,7 @@
     return 'phone'
   })
 
-  const canSend = computed(() => phoneValid.value && termsOk.value && !isBusy.value && !props.disabled && !props.pending)
+  const canSend = computed(() => phoneValid.value && termsOk.value && !isBusy.value && !props.disabled && !props.pending && !channelNotReady.value)
   const canVerify = computed(() => code.value.length === 6 && !isBusy.value && !submitting.value && !props.pending)
   const isBusy = computed(() => otp.isBusy || call.isActive || submitting.value)
 

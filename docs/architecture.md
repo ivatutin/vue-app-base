@@ -43,7 +43,7 @@ processes/  ←  длительные многошаговые сценарии 
 pages/      ←  маршрутные страницы
 widgets/    ←  самостоятельные UI-блоки (sidebar, header, footer, ...)
 features/   ←  пользовательские сценарии (account: мастер смены контакта)
-entities/   ←  бизнес-сущности (user, auth, settings, bootstrap, notification, otp-challenge)
+entities/   ←  бизнес-сущности (user, auth, settings, contact-change, bootstrap, notification, otp-challenge)
 shared/     ←  переиспользуемая инфраструктура (utils, ui, схемы)
 ```
 
@@ -225,7 +225,9 @@ router.beforeEach(async (to) => {
 403/`UserNotFound`), guard **догружает профиль сам**: решение по ошибке принимает
 `resolveProfileFetchError` ([resolve-guard.ts](../src/app/providers/resolve-guard.ts)) —
 `UserNotFound` → очистка токенов + login; 403 → `/system/forbidden` (не разлогинивая);
-сеть/5xx/битый ответ — не повод для редиректа: токены сохранены refresh-путём.
+сеть/5xx/битый ответ — токены **не стираем** (они сохранены refresh-путём), но профиль
+остаётся пустым: guard ведёт на login **без разлогина** (при неустранимом отказе загрузки
+профиля bootstrap уже завершился, экран ошибки показывает свою причину).
 
 #### Три исхода, а не два
 

@@ -65,8 +65,9 @@ export function resolveGuard (context: GuardContext): GuardTarget | undefined {
  * - `UserNotFound` — профиля нет: сессия бесполезна, очищаем и ведём на login;
  * - `403 Forbidden` — сессия жива, не хватает роли: ведём на forbidden,
  *   **не** разлогинивая (продуктовая семантика middleware);
- * - сеть/5xx/битый ответ — не повод разлогинивать: токены сохранены
- *   refresh-путём, страница покажет ошибку.
+ * - сеть/5xx/битый ответ — токены **не стираем** (сохранены refresh-путём); профиль
+ *   остаётся пустым, и guard уведёт на login без разлогина (bootstrap к этому моменту
+ *   завершился и свою причину показал/покажет).
  */
 export type ProfileFetchDecision = 'login' | 'forbidden' | 'none'
 

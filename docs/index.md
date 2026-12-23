@@ -51,7 +51,7 @@
 - [../KNOWN-ISSUES.md](../KNOWN-ISSUES.md) — найденные баги и тех-долг
 - [../CLAUDE.md](../CLAUDE.md) — руководство для AI-агентов
 
-## Auth/Registration suite (контракт v1.12; синхронизация auth-suite v1.12 в работе)
+## Auth/Registration suite (контракт v1.12; синхронизация auth-suite v1.12 выполнена — тег `auth-suite-v1.12` после smoke)
 
 - [auth-v1-contract.md](auth-v1-contract.md) — **зеркало замороженного контракта Auth v1 (v1.12)**: пути/DTO/коды ошибок и протокол расширения. Файл производный — правится только координатором, синхронизируется перекопированием (sha256 — `docs/auth/contract.sha256`)
   > `docs/auth-v1-contract.md` — **внешняя копия** контракта (координация: `C:\vim\prj\videano\videano-coordination\docs\auth\`); относительные ссылки внутри копии указывают в координационный репозиторий и локально не работают.

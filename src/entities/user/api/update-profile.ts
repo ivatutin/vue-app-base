@@ -1,5 +1,5 @@
 import type { User } from '../schema/user.schema'
-import { getHttpClient } from '@/shared/api'
+import { getHttpClient, parseDto } from '@/shared/api'
 import { updateProfileBodyDtoSchema, userDtoSchema } from './user.dto'
 import { toUser } from './user.mapper'
 
@@ -24,10 +24,5 @@ export async function updateUserProfile (input: UpdateProfileInput): Promise<Use
   const body = updateProfileBodyDtoSchema.parse(input)
   const raw = await getHttpClient().patch<unknown>('/users/me/profile', body)
 
-  const parsed = userDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return toUser(parsed.data)
+  return toUser(parseDto(userDtoSchema, raw))
 }

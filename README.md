@@ -50,6 +50,7 @@ npm run dev          # → http://localhost:3000
 - **UI:** shadcn-vue + reka-ui + Tailwind v4 + @lucide/vue + design tokens ([ADR-0007](docs/adr/0007-ui-stack-migration-from-vuetify.md)). 11 доменных обёрток в `shared/ui/base/`. Shell — нативный HTML + Tailwind. Своя тема (composable `useTheme()` + `.dark` class + localStorage + `prefers-color-scheme`)
 - **Pinia 3** (setup-stores)
 - **vue-router 4** + `unplugin-vue-router` (file-based, типизированный)
+- **Auth-контур** (контракт v1.12): вход/регистрация email+телефон (OTP/звонок), сессия и refresh в `shared/api` (single-flight, проактивный refresh, межвкладочный лок, ключи `app.*`), настройки телефонных каналов (`/admin/settings`), мастер смены контакта (`features/account`)
 - **Zod 4** (валидация и источник типов)
 - **Vite 7** + TypeScript 5.9
 - **vite-plugin-vue-layouts-next** (лэйауты)

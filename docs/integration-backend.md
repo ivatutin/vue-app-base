@@ -200,7 +200,7 @@ interface ErrorResponseBody {
 
 ## Auth endpoints planned (Phase 1-5 auth/registration suite)
 
-> **Статус:** контракт заморожен — [auth-v1-contract.md](auth-v1-contract.md) **v1.7** (21.10.2026: аддитивно добавлен код `ProfileNameInvalid` (422) — отказ политики имени Keycloak больше не маскируется под `503`; зеркало перекопировано, sha256 `D8A4B7B3…`). Эндпоинты Phase 0-2 и Phase 4 **реализованы на backend** и проверены на живом стеке (в таблицах ниже — ✅); Phase 3 (соцвход) — **вне объёма Auth v1**, роутов на backend нет.
+> **Статус:** контракт заморожен — [auth-v1-contract.md](auth-v1-contract.md) **v1.12** (23.12.2026: синхронизация auth-suite v1.12 в шаблон; зеркало перекопировано, sha256 `D5E47FEA…`). Эндпоинты Phase 0-2 и Phase 4 **реализованы на backend** и проверены на живом стеке (в таблицах ниже — ✅); Phase 3 (соцвход) — **вне объёма Auth v1**, роутов на backend нет.
 >
 > ✅ в таблицах = «эндпоинт есть и работает на бэкенде» (сверено по роутам контроллеров; конвенция согласована 16.10.2026). После живой приёмки с фронта в разделе появляется строка «проверено с фронта <дата>».
 >
@@ -462,6 +462,30 @@ Provider payloads:
   При недоступном Keycloak отвечает `503`; `Retry-After` бэкенд отдаёт на 503 `contact-change/verify` (живая проверка:
   `Retry-After: 3`), на 503 профиля заголовка нет — фронт показывает generic-текст.
 
+### Product settings (v1.9) — флаги телефонных каналов
+
+| Метод + Path | Auth | Body | Response | Backend |
+|---|---|---|---|---|
+| `GET /settings/public` ⟵ *v1.9* | public | — | 200 → `{ phone: { sms, call, auth, default } }` — **effective** (настройка ∩ провайдер); `auth = sms \|\| call`, `default = call ? 'call' : (sms ? 'otp' : null)`; `Cache-Control: public, max-age=60` | ✅ |
+| `GET /admin/settings` ⟵ *v1.9* | `@Roles('admin')` | — | 200 → `{ phone: { requested, effective, reasons, version, updatedAt, updatedBy, default } }` | ✅ |
+| `PATCH /admin/settings/:scope` ⟵ *v1.9* | `@Roles('admin')` | `{ value, version }` (`scope = 'phone'`) | 200 → как `GET /admin/settings` | ✅ |
+
+**Ошибки:** `422 SettingInvalid` (`details.reason`), `409 SettingConflict` (`details.currentVersion`).
+
+**Семантика (контракт v1.9, ADR-0026):**
+- оба флага `false` ⇒ `POST /auth/sign-up/phone`, `POST /auth/sign-in/phone`,
+  `POST /users/me/contact-change/request` (channel=phone) → **403 `PhoneAuthDisabled`**;
+- выключенный канал по отдельности → **403 `VerificationChannelDisabled`** (`details.channel`,
+  `details.reason`); email-путь не затрагивается;
+- `POST /auth/phone/call`: поле `otpFallback` вычисляется (`false`, когда SMS выключен) — фронт
+  скрывает «получить код вместо звонка» по `settings.smsEnabled` (гейтинг — по store, не по полю).
+
+**Фронт (F4, 23.12.2026):** `entities/settings` (api/store: `phoneAuthEnabled`, `smsEnabled`,
+`callEnabled`, `hasChannelChoice`, `defaultMethod`; fallback `{sms:false, call:true, auth:true,
+default:'call'}`); гейтинг `LoginPage`/`RegisterPage` (вкладка «Телефон») и `PhoneVerificationForm`
+(переключатель каналов, «код вместо звонка»); страница `/admin/settings`
+(`AdminSettingsPage.vue`, permission `settings.manage`).
+
 ### Account Console (для advanced ops)
 
 Не наши endpoints — Keycloak нативный self-service UI:
@@ -574,7 +598,7 @@ type UserStatusType = 'pending_verification' | 'active' | 'suspended' | 'deleted
 - **Refresh-rotation** — бэк отдаёт новый refresh в каждом ответе; старый отзывается. Клиент **обязан** заменять refresh в storage после успешного refresh.
 - **Public endpoints** помечены `@Public()` — это login + refresh. Все остальные требуют Bearer JWT. Без него — 401.
 - **Конкурентные 401** — клиент должен делать только один refresh-запрос на пакет упавших, остальные ждут результат (реализовано через `refreshPromise` mutex в HttpClient — см. Фаза 1.3).
-- **Отозванный access после sign-out** — бэк держит access-blacklist в Redis. Использование уже отозванного токена → 401 с `error: "InvalidToken"` (контрактный код, ADR-0012; имя класса `InvalidTokenError` в тело не попадает). Это сигнал чистого logout, обрабатывается тем же `onUnauthorized` → `auth.refresh()` фейлится → `auth.logout()` → редирект на login.
+- **Отозванный access после sign-out** — бэк держит access-blacklist в Redis. Использование уже отозванного токена → 401 с `error: "InvalidToken"` (контрактный код, ADR-0012; имя класса `InvalidTokenError` в тело не попадает). Обрабатывается тем же `onUnauthorized` → `refreshSession()` (shared/api/refresh); при `invalid_grant` токены очищаются, сброс session-сторов идёт через `onSessionExpired` → `resetSessionStores()`, guard уводит на login. Сетевые сбои refresh сессию **не** стирают.
 - **Профиль НЕ синхронизируется автоматически с Keycloak.** Даже если в Keycloak заполнены `firstName`/`lastName`, в `/users/me` они приходят `null` после первого sign-in. Заполняются через `PATCH /users/:id/profile`. На фронте `userStore.fullName` имеет fallback на `email`/`phone` ([user.store.ts](../src/entities/user/model/user.store.ts)).
 - **Roles в `/users/me` — это Keycloak roles**, не бизнес-роли. По умолчанию у нового user: `["offline_access", "uma_authorization", "default-roles-app"]`. Эти роли наш `ROLE_PERMISSIONS` ([shared/model/permission/role-permissions.ts](../src/shared/model/permission/role-permissions.ts)) не распознаёт → `userStore.permissions` пустой → permission-протектед маршруты редиректят на `/system/forbidden`. Чтобы получить permissions, нужно либо назначить realm-role `admin`/`manager`/`user` в Keycloak, либо настроить protocol mapper, чтобы бизнес-роли попадали в JWT claims.
 

@@ -1,6 +1,6 @@
 import type { OtpChallenge, OtpVerification, PhoneCallChallenge, PhoneCallResult } from '../schema/otp-challenge.schema'
 import type { OtpPurpose } from '@/shared/model/otp'
-import { getHttpClient } from '@/shared/api'
+import { getHttpClient, parseDto } from '@/shared/api'
 import {
   otpChallengeDtoSchema,
   otpVerifiedDtoSchema,
@@ -22,12 +22,7 @@ export async function sendOtp (target: string, purpose: OtpPurpose): Promise<Otp
   const body = sendOtpBodyDtoSchema.parse({ channel: 'phone', target, purpose })
   const raw = await getHttpClient().post<unknown>('/auth/otp/send', body, { auth: false })
 
-  const parsed = otpChallengeDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return toOtpChallenge(parsed.data)
+  return toOtpChallenge(parseDto(otpChallengeDtoSchema, raw))
 }
 
 /**
@@ -41,12 +36,7 @@ export async function verifyOtp (challengeId: string, code: string): Promise<Otp
   const body = verifyOtpBodyDtoSchema.parse({ challengeId, code })
   const raw = await getHttpClient().post<unknown>('/auth/otp/verify', body, { auth: false })
 
-  const parsed = otpVerifiedDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return toOtpVerification(parsed.data)
+  return toOtpVerification(parseDto(otpVerifiedDtoSchema, raw))
 }
 
 /**
@@ -59,12 +49,7 @@ export async function startPhoneCall (phone: string, purpose: OtpPurpose): Promi
   const body = startPhoneCallBodyDtoSchema.parse({ phone, purpose })
   const raw = await getHttpClient().post<unknown>('/auth/phone/call', body, { auth: false })
 
-  const parsed = phoneCallChallengeDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return toPhoneCallChallenge(parsed.data)
+  return toPhoneCallChallenge(parseDto(phoneCallChallengeDtoSchema, raw))
 }
 
 /**
@@ -79,10 +64,5 @@ export async function getPhoneCallStatus (challengeId: string): Promise<PhoneCal
     { auth: false },
   )
 
-  const parsed = phoneCallStatusDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
-
-  return toPhoneCallResult(parsed.data)
+  return toPhoneCallResult(parseDto(phoneCallStatusDtoSchema, raw))
 }
