@@ -82,6 +82,17 @@ describe('loginPhoneFlow', () => {
     expect(auth.isSessionActive).toBe(false)
   })
 
+  it('404 PhoneNotRegistered (контракт v1.12) пробрасывается — страница предложит регистрацию', async () => {
+    const notRegistered = new HttpError(404, 'Not Found', ErrorCode.PHONE_NOT_REGISTERED, 'no account')
+    stubClient({ signInFails: notRegistered })
+    const auth = useAuthStore()
+
+    await expect(loginPhoneFlow('+79991234567', 'vt-1')).rejects.toBe(notRegistered)
+
+    expect(auth.accessToken).toBeNull()
+    expect(auth.isSessionActive).toBe(false)
+  })
+
   it('некорректный номер отсекается до сети', async () => {
     const { post } = stubClient()
 

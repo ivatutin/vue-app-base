@@ -2,7 +2,7 @@
   import { useNotificationStore } from '@/entities/notification'
   import { useSettingsStore } from '@/entities/settings'
   import { loginFlow, loginPhoneFlow } from '@/processes/auth-flow'
-  import { getErrorMessage, HttpError } from '@/shared/api'
+  import { ErrorCode, getErrorMessage, HttpError, matchError } from '@/shared/api'
   import { emailSchema } from '@/shared/model/credentials'
   import {
     Alert,
@@ -88,27 +88,48 @@
 
   /**
    * Телефонный вход: виджет уже подтвердил номер, `sign-in/phone` отдаёт токены.
-   * Anti-enumeration: незарегистрированный номер приходит как `401 InvalidCredentials`
-   * — показываем единый текст, как и для неверного кода.
+   *
+   * `404 PhoneNotRegistered` (контракт v1.12): номер подтверждён, но аккаунта с ним
+   * нет — показываем честный переход в регистрацию с этим же номером, а не «неверные
+   * данные». Подтверждение при регистрации придётся пройти заново (токен одноразовый).
+   * Остальные `401` — единый текст anti-enumeration.
    */
+  const notRegisteredPhone = ref<string | null>(null)
+
   async function onPhoneVerified (payload: { phone: string, verificationToken: string }): Promise<void> {
     if (loading.value) {
       return
     }
 
     error.value = null
+    notRegisteredPhone.value = null
     loading.value = true
 
     try {
       await loginPhoneFlow(payload.phone, payload.verificationToken)
       await router.replace({ name: '/dashboard' })
     } catch (error_) {
-      error.value = error_ instanceof HttpError && error_.status === 401
-        ? 'Не удалось войти по этому номеру'
-        : 'Не удалось войти'
+      if (matchError(error_, ErrorCode.PHONE_NOT_REGISTERED)) {
+        notRegisteredPhone.value = payload.phone
+        error.value = getErrorMessage(error_)
+      } else {
+        error.value = error_ instanceof HttpError && error_.status === 401
+          ? 'Не удалось войти по этому номеру'
+          : 'Не удалось войти'
+      }
     } finally {
       loading.value = false
     }
+  }
+
+  function goRegister (): void {
+    if (!notRegisteredPhone.value) {
+      return
+    }
+    void router.push({
+      name: '/auth/register',
+      query: { method: 'phone', phone: notRegisteredPhone.value },
+    })
   }
 </script>
 
@@ -151,6 +172,31 @@
             purpose="sign-in"
             @verified="onPhoneVerified"
           />
+
+          <div v-if="notRegisteredPhone" class="space-y-3">
+            <Alert density="compact" kind="info">
+              Номер подтверждён, но аккаунта с ним нет. Создайте аккаунт — подтверждение
+              номера при регистрации потребуется пройти снова (это минута).
+            </Alert>
+            <Button
+              class="w-full"
+              :disabled="loading"
+              variant="brand"
+              @click="goRegister"
+            >
+              Зарегистрироваться с этим номером
+            </Button>
+          </div>
+
+          <p v-else class="text-sm text-muted-foreground">
+            Впервые здесь?
+            <RouterLink
+              class="text-brand underline"
+              :to="{ name: '/auth/register', query: { method: 'phone' } }"
+            >
+              Создайте аккаунт по телефону
+            </RouterLink>
+          </p>
         </TabsContent>
       </Tabs>
       <template #footer>

@@ -125,6 +125,30 @@ describe('registerPhoneFlow', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('имя/фамилия: trim и пустые строки не отправляются (DTO min(1) → иначе 400)', async () => {
+    const { post } = stubClient()
+
+    await registerPhoneFlow({
+      ...VALID,
+      firstName: '  Анна  ',
+      lastName: '   ',
+    })
+
+    const [, body] = post.mock.calls[0] as [string, Record<string, unknown>]
+    expect(body.firstName).toBe('Анна')
+    expect(body.lastName).toBeUndefined()
+  })
+
+  it('без имён тело не содержит пустых полей', async () => {
+    const { post } = stubClient()
+
+    await registerPhoneFlow(VALID)
+
+    const [, body] = post.mock.calls[0] as [string, Record<string, unknown>]
+    expect(body.firstName).toBeUndefined()
+    expect(body.lastName).toBeUndefined()
+  })
+
   it('если профиль не загрузился — сессия откатывается (компенсация)', async () => {
     stubClient({ meFails: new Error('profile boom') })
     const auth = useAuthStore()

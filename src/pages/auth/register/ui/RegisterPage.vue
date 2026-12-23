@@ -43,6 +43,7 @@
   })
 
   const router = useRouter()
+  const route = useRoute()
   const settings = useSettingsStore()
 
   /**
@@ -55,9 +56,20 @@
     void settings.ensureLoaded()
   })
 
-  const tab = ref('email')
+  /**
+   * Вкладка и предзаполненный номер приходят из экрана входа (контракт v1.12):
+   * человек подтвердил номер, аккаунта не оказалось — ведём его в регистрацию
+   * без повторного ввода номера.
+   */
+  const tab = ref(route.query.method === 'phone' ? 'phone' : 'email')
+  const phonePrefill = computed(() => (
+    typeof route.query.phone === 'string' ? route.query.phone : ''
+  ))
   const error = ref<string | null>(null)
   const loading = ref(false)
+  /** Имена для phone-таба (email-таб ведёт их через vee-validate `<Form :schema>`). */
+  const firstName = ref('')
+  const lastName = ref('')
 
   const registerSchema = z.object({
     email: emailSchema,
@@ -134,6 +146,7 @@
    * Телефонный шаг: виджет уже подтвердил номер и отдал `verificationToken`.
    * `sign-up/phone` сразу логинит — уводим на дашборд; `409` (гонка: номер заняли
    * между OTP и созданием) объясняем текстом, остальное — по реестру кодов.
+   * Имя/фамилия — необязательные, как и в email-регистрации.
    */
   async function onPhoneVerified (payload: {
     phone: string
@@ -148,7 +161,11 @@
     loading.value = true
 
     try {
-      await registerPhoneFlow(payload)
+      await registerPhoneFlow({
+        ...payload,
+        firstName: firstName.value.trim() || undefined,
+        lastName: lastName.value.trim() || undefined,
+      })
       await router.push({ name: '/dashboard' })
     } catch (error_) {
       error.value = matchError(error_, ErrorCode.CONTACT_ALREADY_EXISTS)
@@ -212,14 +229,40 @@
         </TabsContent>
 
         <TabsContent v-if="phoneTabAvailable" value="phone">
-          <PhoneVerificationForm
-            :disabled="loading"
-            :pending="loading"
-            purpose="sign-up"
-            require-terms
-            submit-label="Создать аккаунт"
-            @verified="onPhoneVerified"
-          />
+          <div class="space-y-4">
+            <!--
+              Имя и фамилия — необязательные, как и в email-регистрации: без них профиль
+              остаётся «Пользователь» / «—», а у phone-аккаунта другого способа ввести
+              имя до первого входа нет (`PATCH /users/me/profile` требует сессии).
+              Поля без `name`: иначе общая `<Form :schema>` подключит их к email-валидации.
+            -->
+            <div class="grid gap-4 sm:grid-cols-2">
+              <TextField
+                v-model="firstName"
+                autocomplete="given-name"
+                :disabled="loading"
+                label="Имя (необязательно)"
+                maxlength="100"
+              />
+              <TextField
+                v-model="lastName"
+                autocomplete="family-name"
+                :disabled="loading"
+                label="Фамилия (необязательно)"
+                maxlength="100"
+              />
+            </div>
+
+            <PhoneVerificationForm
+              :disabled="loading"
+              :initial-phone="phonePrefill"
+              :pending="loading"
+              purpose="sign-up"
+              require-terms
+              submit-label="Создать аккаунт"
+              @verified="onPhoneVerified"
+            />
+          </div>
         </TabsContent>
       </Tabs>
 
