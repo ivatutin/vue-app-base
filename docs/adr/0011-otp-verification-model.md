@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-06-03
 - **Revision:** 2 (2026-10-16) — уточнён FSM `entities/otp-challenge` (реализован в Phase 0), введён внутренний `OtpDelivery = 'otp' | 'call'`, зафиксированы отказ от polling на `/auth/verify-email` (вариант A) и отказ от счётчика попыток в UI; по ревью координатора уточнён выход из `rateLimited` и гейт кнопки (`canRetrySend`). См. § Decision и § FSM.
+- **Revision:** 3 (2026-12-23, синхронизация auth-suite v1.12) — поправка текстов лимита: сообщение `OtpRateLimited` показывает конкретное время ожидания из `details.retryAfter` через `formatRetryAfter` (`shared/lib/format`), «повторить можно через N мин/сек» вместо статичного «слишком частые запросы»; `getRetryAfter` читает срок и для `CallVerificationPending` (контракт v1.10).
 
 ## Context
 

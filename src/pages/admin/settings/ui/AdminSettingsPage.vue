@@ -9,7 +9,7 @@
  * (`sms_provider_not_configured`) переводится в человеческий текст здесь, на бэке
  * живут только машинные коды.
  *
- * Перенесено из `videano-front` (`app/pages/admin/settings.vue`) с адаптацией
+ * Перенесено из продуктового репозитория (`app/pages/admin/settings.vue`) с адаптацией
  * под шаблонный UI-кит; `REASON_TEXT` — под env-имена бэк-шаблона (B4).
  */
   import { type AdminSettingsDto, fetchAdminSettings, updateAdminSettings } from '@/entities/settings'

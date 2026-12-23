@@ -7,7 +7,7 @@ import { session, SESSION_REFRESH_LEAD_MS } from './session'
  * на вкладку. Работает без сети так же, как 401-путь: при `unavailable`
  * токены остаются, попытка повторяется позже.
  *
- * Перенесено из `videano-front` (`app/shared/api/proactive-refresh.ts`).
+ * Перенесено из продуктового репозитория (shared/api/proactive-refresh).
  */
 export const REFRESH_RETRY_MS = 30_000
 

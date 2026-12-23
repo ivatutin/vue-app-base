@@ -42,8 +42,8 @@ app/        ←  главный слой: composition root, провайдеры
 processes/  ←  длительные многошаговые сценарии (bootstrap, auth-flow, ...)
 pages/      ←  маршрутные страницы
 widgets/    ←  самостоятельные UI-блоки (sidebar, header, footer, ...)
-features/   ←  пользовательские сценарии (зарезервирован, пока пуст)
-entities/   ←  бизнес-сущности (user, auth, bootstrap, notification, otp-challenge)
+features/   ←  пользовательские сценарии (account: мастер смены контакта)
+entities/   ←  бизнес-сущности (user, auth, settings, bootstrap, notification, otp-challenge)
 shared/     ←  переиспользуемая инфраструктура (utils, ui, схемы)
 ```
 
@@ -51,13 +51,19 @@ shared/     ←  переиспользуемая инфраструктура (
 
 | Слой | Что лежит | Что **не** лежит |
 |------|-----------|------------------|
-| `shared/` | Чистые утилиты, базовые UI-примитивы, общие Zod-схемы (Phone), HTTP-клиент (когда появится) | Бизнес-логика |
+| `shared/` | Чистые утилиты, базовые UI-примитивы, общие Zod-схемы (Phone), HTTP-клиент и session/refresh-инфраструктура | Бизнес-логика |
 | `entities/` | Бизнес-сущности: схемы, сторы, API-доступ, RBAC-хелперы | UI-композиции, layout |
-| `features/` | Пользовательские сценарии: «логин по email», «фильтр таблицы», «оплата» | Сущности |
+| `features/` | Пользовательские сценарии: `features/account` — мастер смены контакта (`useContactChangeWizard` + `ContactChangeCard`, оркестрация — через `actions`-prop) | Сущности, импорт `processes` |
 | `widgets/` | Готовые блоки лэйаута: AppHeader, AppSidebar, AppNotifications | Доменная логика |
 | `pages/` | Страницы маршрутов | Реиспользуемая логика (выносится в features/widgets) |
 | `processes/` | Cross-entity сценарии: app-bootstrap (FSM-инициализация), auth-flow (вход/выход, регистрация email и телефона, восстановление пароля, общий финал `establishSession`) | Простая логика, помещающаяся в один стор |
 | `app/` | Точка входа, провайдеры (Pinia, HTTP-клиент, error-handler, ThemeProvider, Router), layouts, `App.vue` | Бизнес-код |
+
+Слой `features` появился при синхронизации auth-suite v1.12 (F5): страница передаёт в фичу
+flow-действия через `actions`-prop, поэтому `features/account` не импортирует `processes` даже
+типами. Запрет держат архитектурный тест [import-rules.test.ts](../src/shared/lib/architecture/import-rules.test.ts)
+(«нижние слои не знают про верхние») и локальное ESLint-правило `no-restricted-imports` на
+`@/processes/*` ([eslint.config.js](../eslint.config.js)).
 
 ### Запрещённые направления импортов
 
@@ -148,6 +154,8 @@ idle  →  initializing  →  ready
 | Ситуация | Исход | Почему так |
 |---|---|---|
 | Сессии нет / сессия истекла (401) | `ready` | Не отказ приложения, а нормальный путь: guard уведёт на login. Экран ошибки здесь был бы враньём |
+| Профиля нет (404 `UserNotFound`) | `ready` + очистка токенов | Сессия бесполезна: guard уведёт на login |
+| 403 (`Forbidden`) | `ready`, токены живы | Сессия валидна, не хватает роли: guard догрузит профиль и уведёт на `/system/forbidden` |
 | Сеть, таймаут, 5xx | `failed`, `error.retryable === true` | Инфраструктура. Два тихих повтора (0.5 c, 2 c), затем экран с авто-повтором |
 | Сломанный контракт (Zod), прочее | `failed`, `error.retryable === false` | Повтор бесполезен — кнопку «Повторить» не показываем |
 
@@ -212,6 +220,12 @@ router.beforeEach(async (to) => {
 ```
 
 Само решение вынесено чистой функцией `resolveGuard` ([app/providers/resolve-guard.ts](../src/app/providers/resolve-guard.ts)) — так его проверяют тесты без поднятия роутера, а `beforeEach` остаётся тонкой обёрткой. `useUserStore()` вызывается **внутри** guard'а, не на верхнем уровне `setupRouter`.
+
+Если сессия жива (`session.isUsable`), а профиль не загружен (bootstrap уступил после
+403/`UserNotFound`), guard **догружает профиль сам**: решение по ошибке принимает
+`resolveProfileFetchError` ([resolve-guard.ts](../src/app/providers/resolve-guard.ts)) —
+`UserNotFound` → очистка токенов + login; 403 → `/system/forbidden` (не разлогинивая);
+сеть/5xx/битый ответ — не повод для редиректа: токены сохранены refresh-путём.
 
 #### Три исхода, а не два
 
@@ -309,10 +323,13 @@ API-функция парсит raw-ответ через DTO-схему, гон
 
 ```ts
 // src/entities/user/api/index.ts
-const parsed = userDtoSchema.safeParse(rawResponse)
-if (!parsed.success) return Promise.reject(parsed.error)
-return toUser(parsed.data)
+return toUser(parseDto(userDtoSchema, rawResponse))
 ```
+
+`parseDto` ([shared/api/parse-dto.ts](../src/shared/api/parse-dto.ts), с синхронизации v1.12) —
+единая семантика разбора на границе API: успех — данные схемы, ошибка — исходный `ZodError`
+(без ручного `if (!parsed.success)` в каждом модуле). Применяется точечно в API-модулях;
+`user.mapper.ts`, UI-валидаторы, `env.ts` и `zod-validator.ts` им не затронуты.
 
 Это защита от грязного контракта (баг в одном понятном месте) плюс изоляция UI от изменений backend (правка поля backend → правка mapper, остальной код не трогается).
 
@@ -401,7 +418,34 @@ export async function getX(): Promise<X> {
 - **HttpError** — типизированный класс ошибки со `status`, `statusText`, `errorName`, `message`, `details` (формат бэка `njs-server`, см. [integration-backend.md](integration-backend.md) § Формат ошибок).
 - **Public endpoints** — передавать `{ auth: false }` (sign-in, refresh не нуждаются в access-token).
 
-Инстанс собирается в [src/app/providers/setup-http-client.ts](../src/app/providers/setup-http-client.ts), который связывает клиент с `useAuthStore()` (`getAccessToken` и `onUnauthorized → auth.refresh()`). Порядок провайдеров: pinia → http-client → error-handler → theme → router.
+Инстанс собирается в [src/app/providers/setup-http-client.ts](../src/app/providers/setup-http-client.ts), который связывает клиент с session/refresh-слоем (см. ниже). Порядок провайдеров: pinia → http-client → error-handler → theme → router.
+
+### Сессия и refresh (`shared/api/session.ts`, `refresh.ts`, `proactive-refresh.ts`)
+
+С синхронизации auth-suite v1.12 токены живут в `shared/api`, а не в `entities/auth`:
+
+- **`token-storage.ts`** — единственное место, которое трогает `localStorage`. Ключи — нейтральный
+  префикс `app.*` (`app.access-token`, `app.refresh-token`, `app.access-expires-at`).
+- **`session.ts`** — реактивная пара токенов + `expiresAt` + `generation` (поколение пары:
+  logout/login/ротация в другой вкладке инвалидируют старый refresh). `isUsable` (есть и access, и
+  refresh) смотрит guard; `storage`-событие синхронизирует вкладки; `onSessionExpired(handler)` —
+  колбэк «сессии больше нет», который composition root регистрирует на
+  `resetSessionStores()` ([processes/auth-flow/reset.ts](../src/processes/auth-flow/reset.ts) —
+  user + contact-change + кэш TanStack Query).
+- **`refresh.ts`** — единый путь обновления: `refreshSession()` single-flight внутри вкладки +
+  межвкладочный лок (`navigator.locks` `app:auth-refresh` → localStorage-фолбэк `app.lock:*`).
+  Ключевое правило: **сетевые сбои не разлогинивают** — токены стираются только при 400/401 от
+  `/auth/refresh` (`invalid_grant`, по статусу, не по `errorName`). Транспорт настраивает
+  `setRefreshRequest` в `setup-http-client`; `HttpClient.onUnauthorized` → `refreshSession()`.
+- **`proactive-refresh.ts`** — таймер за 60 с до истечения (`SESSION_REFRESH_LEAD_MS`) и
+  `visibilitychange`; при `unavailable` повтор через 30 с. Запускается в bootstrap-процессе.
+- **`auth.store` — фасад**: отдаёт наружу ref'ы `session` (`accessToken`/`refreshToken`/
+  `isSessionActive`/`isSessionUsable`), `applyTokenPair` → `session.setTokens`, `clearTokens` →
+  `session.clear()`; UI нигде не читает storage напрямую.
+
+Сброс сессии после отзывающих операций (logout, logout-all, смена/установка пароля, успешный
+`verify` смены контакта) идёт через `clearSessionState()` = `clearTokens()` + `resetSessionStores()`
+([reset.ts](../src/processes/auth-flow/reset.ts)).
 
 ---
 

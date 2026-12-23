@@ -4,7 +4,7 @@ import { plural } from '../utils'
  * Человекочитаемая длительность: `0` → «0 сек», `95` → «1 мин 35 сек»,
  * `3725` → «1 ч 2 мин». Пусто/отрицательно/не число → «—».
  *
- * Перенесено из `videano-front` (`app/shared/lib/format.ts`, generic-часть);
+ * Перенесено из продуктового репозитория (generic-часть формата времени);
  * date/time/phone-форматтеры продукта не переносились.
  */
 export function formatDuration (seconds: number | null | undefined): string {

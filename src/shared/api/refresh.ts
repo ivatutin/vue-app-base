@@ -14,7 +14,7 @@ import { tokenStorage } from './token-storage'
  * (`navigator.locks`, иначе localStorage-лок). Вкладка, дождавшаяся лока,
  * видит уже ротированный refresh-токен в storage и не делает второй запрос.
  *
- * Перенесено из `videano-front` (`app/shared/api/refresh.ts`), ключи — `app.*`.
+ * Перенесено из продуктового репозитория (shared/api/refresh), ключи — `app.*`.
  */
 
 export type RefreshOutcome = 'refreshed' | 'invalid' | 'unavailable' | 'missing'

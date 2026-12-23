@@ -8,7 +8,7 @@
  * синхронизации v1.12). Оркестрация — `actions` от страницы: фича не импортирует
  * `processes` даже типами.
  *
- * Перенесено из `videano-front` (`app/features/account/ui/ContactChangeCard.vue`).
+ * Перенесено из продуктового репозитория (features/account) с адаптацией под шаблон.
  */
   import {
     Alert,

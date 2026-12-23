@@ -415,8 +415,11 @@ Provider payloads:
 | Метод + Path | Auth | Body | Response | Backend |
 |---|---|---|---|---|
 | `POST /auth/reauth` | protected | `{ password }` | 200 → `{ reauthToken, expiresAt }` (TTL ~5min, one-shot) | ✅ |
-| `POST /users/me/contact-change/request` | protected + `X-Reauth-Token` | `{ channel: 'email' \| 'phone', newValue }` | 201 → `{ changeToken, requiresOldChallenge, oldChallengeId?, newChallengeId }` | ✅ |
-| `POST /users/me/contact-change/verify` | protected | `{ changeToken, oldCode?, newCode }` | 200 → `UserDto` (с новым контактом + verified) | ✅ |
+| `POST /users/me/contact-change/request` ⟵ *v1.9* | protected + `X-Reauth-Token` | `{ channel: 'email' \| 'phone', newValue, method?: 'otp' \| 'call' }` | 201 → `{ changeToken, requiresOldChallenge, oldChallengeId?, newChallengeId, newMethod, oldMethod, newCallTo, oldCallTo }` | ✅ |
+| `POST /users/me/contact-change/verify-old` ⟵ *v1.10* | protected | `{ changeToken, oldCode? }` | 200 → `{ oldVerified: true, alreadyVerified }` (идемпотентен) | ✅ |
+| `POST /users/me/contact-change/verify` ⟵ *v1.9* | protected | `{ changeToken, oldCode?, newCode? }` (`newCode` обязателен только при `newMethod: 'otp'`) | 200 → `UserDto` (с новым контактом + verified) | ✅ |
+| `POST /users/me/contact-change/resend` ⟵ *v1.10* | protected | `{ changeToken }` | 200 → `{ newChallengeId, newMethod, newCallTo, expiresAt }` | ✅ |
+| `GET /users/me/contact-change/:changeToken/status` ⟵ *v1.9* | protected | — | 200 → статусы `newStatus`/`oldStatus` (`code\|none\|pending\|verified\|expired\|failed`) + `oldVerified`, `newVerified`, `newTargetMasked`, `oldTargetMasked`, `newCallTo`, `oldCallTo`, `expiresAt` | ✅ |
 | `POST /users/me/contact-change/cancel` | protected | `{ changeToken }` | 204 | ✅ |
 | `POST /users/me/password` | protected + `X-Reauth-Token` | `{ newPassword }` | 204 | ✅ |
 | `PATCH /users/me/profile` ⟵ *v1.6* | protected | `{ firstName?, lastName? }` (1–100, хотя бы одно) | 200 → `UserDto` | ✅ |
@@ -433,28 +436,28 @@ Provider payloads:
 **Errors:**
 - `401 InvalidCredentials` (reauth wrong password)
 - `401 ReauthTokenInvalid` / `Expired`
-- `422 ChangeTokenExpired`, `OtpInvalid`, `OtpExpired`
+- `422 ChangeTokenExpired` (TTL 10 мин), `OtpInvalid`, `OtpExpired`, `OtpRateLimited` (`details.retryAfter`)
+- `422 CallVerificationPending` ⟵ *v1.10* (`details.retryAfter` — звонок ещё не зафиксирован провайдером)
+- `422 OldContactNotVerified` ⟵ *v1.10* (применение смены без пройденного шага 1)
 - `409 ContactAlreadyExists` (newValue занят)
 - `422 ContactChangeAlreadyPending`
 - `422 PasswordPolicyViolation`
 - `503` (без нового кода) — Keycloak/провайдер недоступен: изменение **не применено**, `changeToken` жив, повтор безопасен (уважаем `Retry-After`)
 
-**Поведенческие следствия (сверено с бэкендом, 16.10.2026):**
-- **повторный `request` при активной смене → `422 ContactChangeAlreadyPending`** ⇒ перевыпуск кода делается только через `cancel` → `request`;
+**Поведенческие следствия (сверено с бэкендом; v1.9/v1.10 — по контракту [auth-v1-contract.md](auth-v1-contract.md) v1.12):**
+- **повторный `request` при активной смене → `422 ContactChangeAlreadyPending`** ⇒ перевыпуск кода делается `resend` (новый контакт) или `cancel` → `request`;
+- **мастер из двух шагов** (v1.10): шаг 1 (`verify-old`) подтверждает только текущий контакт; `verify` применяет смену только после шага 1 (`422 OldContactNotVerified` иначе); `oldCode` в `verify` принимается для обратной совместимости;
+- **TTL челленджей смены контакта — 10 минут** (было 5): двухшаговый сценарий со звонком на старый номер не влезал в 5;
 - **успешный `verify` отзывает доступ** (сессии Keycloak + метка по `sub`): приходит `200 UserDto`, но следующий запрос — `401` → увести на вход; факт смены пользователь подтверждает уже после входа;
-- `requiresOldChallenge: true` ⇒ форма собирает `oldCode` (подтверждение прежнего контакта обязательно для email);
+- `requiresOldChallenge: true` ⇒ мастер собирает шаг 1 (подтверждение прежнего контакта);
+- звонковый челлендж подтверждается **поллингом** `GET …/status` (интервал 5 с, кода нет); `CallVerificationPending` — не ошибка кода: «позвоните и подождите»;
 - `logout-all` (v1.4): `204` — вышли **везде, включая это устройство** (сбросить токены **до** навигации); `503` — сессии **не** погашены, сессию и токены не трогать; тело пустое — «вышли N сессий» не показывать.
 
-**Фронт (Phase 4, 19.10.2026):** реализовано, живая приёмка на стенде **не выполнена** (стенд не поднят).
-- `entities/contact-change` (`request`/`verify`/`cancel` + FSM-стор `idle → codes → done`), `entities/auth/api/account.ts`
-  (`reauth`, `changePassword`, `setPassword`, `logoutAll`), `entities/user/api/update-profile.ts`;
-- флоу: `requestContactChangeFlow` (reauth → request, на `ContactChangeAlreadyPending` → `cancel` → новый reauth → request),
-  `verifyContactChangeFlow` (успех — сброс локальной сессии, `503` — сессия и токен смены живы), `cancelContactChangeFlow`,
-  `changePasswordFlow`, `setPasswordFlow`, `logoutAllFlow`;
-- экраны: `/account/profile` и `/account/security` (пароль, «Контакт», «Выйти на всех устройствах»);
-- тесты: `src/entities/contact-change/**`, `src/processes/auth-flow/{change-contact,change-password,logout-all}-flow.test.ts`.
-- Поведение трио (отмена + повтор, `503`, `401` после успеха, условный `oldCode`, режимы стенда) сверено с материалом
-  координатора `handover/contact-change-behavior.md` (16.10.2026) и подтверждено живьём 19–20.10.2026.
+**Фронт (синхронизация v1.12, 23.12.2026):** реализовано полностью, живой smoke — после приёмки бэк-шаблона B0–B5.
+- `entities/contact-change` (DTO v1.9/v1.10: `method`, `verify-old`, `resend`, `status`; FSM-стор с `step` (`form → old → new`), `oldVerified`, методами/номерами звонков; persist `app.contact-change.pending`, TTL 10 мин), `entities/auth/api/account.ts` (`reauth`, `changePassword`, `setPassword`, `logoutAll`);
+- флоу: `requestContactChangeFlow` (reauth → request, `method` для phone), `confirmOldContactFlow`, `resendContactChangeFlow`, `verifyContactChangeFlow` (успех — `clearSessionState`, `503` — сессия и токен смены живы), `cancelContactChangeFlow`, `changePasswordFlow`, `setPasswordFlow`, `logoutAllFlow`;
+- мастер — слой `features/account` (`useContactChangeWizard` + `ContactChangeCard`, оркестрация через `actions`-prop; страница `/account/security`);
+- тесты: `src/entities/contact-change/**`, `src/processes/auth-flow/change-contact-flow.test.ts`, `src/features/account/**`.
 - `PATCH /users/me/profile` (v1.6) пишет **и в Keycloak, и в shadow-БД** — имя переживает синхронизацию на входе.
   При недоступном Keycloak отвечает `503`; `Retry-After` бэкенд отдаёт на 503 `contact-change/verify` (живая проверка:
   `Retry-After: 3`), на 503 профиля заголовка нет — фронт показывает generic-текст.
@@ -473,14 +476,15 @@ Frontend `/account/security` показывает links на эти страни
 
 ### Error codes registry (полный)
 
-Перечень `errorName` значений — см. [ADR-0012](adr/0012-error-coding-contract.md) и `src/shared/api/error-codes.ts` (реестр существует; сверен с контрактом [v1.7](auth-v1-contract.md) 21.10.2026).
+Перечень `errorName` значений — см. [ADR-0012](adr/0012-error-coding-contract.md) и `src/shared/api/error-codes.ts` (реестр существует; сверен с контрактом [v1.12](auth-v1-contract.md) 23.12.2026).
 
 Backend dev **обязан** использовать ровно эти `errorName` строки для согласованности с frontend `ErrorCode` registry. Добавление нового error → PR в `src/shared/api/error-codes.ts` параллельно backend изменениям.
 
 | errorName | HTTP | Когда |
 |---|---|---|
-| `InvalidCredentials` | 401 | wrong password (login, reauth, phone sign-in при unknown phone) |
+| `InvalidCredentials` | 401 | wrong password (login, reauth, phone sign-in при неверном коде) |
 | `InvalidToken` ⟵ *v1.1* | 401 | невалидный / просроченный / отозванный access или refresh |
+| `Unauthorized` ⟵ *v1.8* | 401 | запрос без валидной аутентификации: нет заголовка `Authorization`, пустой/битый токен (`JwtAuthGuard`). Отличать от `InvalidToken` |
 | `Forbidden` ⟵ *v1.5* | 403 | RolesGuard: роли не хватает (`{"error":"Forbidden","message":"Required role: admin"}`). Фронт трактует 403 как отказ прав, **не** как истёкшую сессию (`classifyFailure` → `forbidden`) |
 | `ServiceUnavailable` ⟵ *v1.6* | 503 | отказ инфраструктуры без доменного смысла (Keycloak/провайдер недоступен). NestJS отдаёт `{"error":"Service Unavailable"}`; до v1.6 фронт ловил такие ответы по статусу 5xx (fallback сохранён для чужих 5xx) |
 | `ProfileNameInvalid` ⟵ *v1.7* | 422 | имя не проходит политику Keycloak (`error-user-attribute-required`, `person-name-prohibited-characters`): пусто там, где реалм требует, или запрещённые символы. До v1.7 приходил как ложный `503`; повтор бессмысленен — пользователь правит значение |
@@ -495,7 +499,7 @@ Backend dev **обязан** использовать ровно эти `errorNa
 | `OtpRateLimited` | 422 | too many resend; `details: { retryAfter: number }` |
 | `VerificationTokenInvalid` | 422 | JWT не парсится / wrong signature |
 | `VerificationTokenExpired` | 422 | TTL истёк (10 min) |
-| `ChangeTokenExpired` | 422 | change request не верифицирован за 15 min |
+| `ChangeTokenExpired` | 422 | change request не верифицирован за 10 min (TTL челленджей v1.10) |
 | `ContactChangeAlreadyPending` | 422 | active change request уже есть |
 | `PasswordPolicyViolation` | 422 | политика Keycloak не пройдена; `details.message` — **ключ/формулировка Keycloak** (напр. `invalidPasswordMinLengthMessage`), а не готовый текст → показываем свой текст, значение — в консоль |
 | `TermsNotAccepted` | 422 | sign-up без `acceptedTerms: true` |
@@ -503,15 +507,24 @@ Backend dev **обязан** использовать ровно эти `errorNa
 | `ReauthTokenExpired` | 401 | 5 min TTL истёк |
 | `SocialAuthFailed` ⟵ *v1.3* | 422 | provider не подтвердил доказательство (wrong HMAC, expired token) — роутов на backend пока нет (Phase 3 вне объёма) |
 | `ProviderAccountLinked` | 409 | этот provider account уже привязан к другому local user |
+| `PhoneAuthDisabled` ⟵ *v1.9* | 403 | телефонная авторизация выключена целиком: **оба** канала (`phone.sms`, `phone.call`) выключены админом. Переключаться некуда — остаётся email |
+| `VerificationChannelDisabled` ⟵ *v1.9* | 403 | выключен конкретный канал подтверждения, `details.channel` = `sms\|call`, `details.reason` = `channel_disabled\|provider_not_configured` |
+| `SettingInvalid` ⟵ *v1.9* | 422 | значение настройки не прошло схему раздела или инвариант (`details.reason`) — повтор не поможет |
+| `SettingConflict` ⟵ *v1.9* | 409 | раздел настроек изменён в другой сессии, `details.currentVersion` — перечитать и повторить |
+| `CallVerificationPending` ⟵ *v1.10* | 422 | звонок по контакту ещё не зафиксирован провайдером, `details.retryAfter` — секунды до конца окна. Не ошибка кода: позвонить и подождать |
+| `OldContactNotVerified` ⟵ *v1.10* | 422 | попытка применить смену контакта, не подтвердив текущий контакт (шаг 1) |
+| `PhoneNotRegistered` ⟵ *v1.12* | 404 | номер **подтверждён** (`verificationToken` purpose `sign-in`), но аккаунта с ним нет. Отдаётся только после доказанного владения — anti-enumeration не ослаблен. UI предлагает регистрацию, а не «неверные данные» |
 
 > **Зарезервированные (спящие) коды:** `ContactNotFound` и `ContactAlreadyVerified` в проде не бросаются — проверено координатором по всему `njs-server` (16.10.2026). Из реестра не удаляем (удаление кода — формально ломающее изменение), **UI-веток под них не делаем**.
+
+> Коды v1.11 (`StreamerRequest*`) и видео-коды в шаблон **не переносятся** (продуктовый домен, решение владельца от 23.12.2026).
 
 ### Anti-enumeration policy (важно)
 
 Чтобы не палить наличие/отсутствие пользователей через timing и разные ответы:
 
 - `POST /auth/forgot-password` — **всегда 202**, независимо от существования email
-- `POST /auth/sign-in/phone` — `401 InvalidCredentials` если phone не зарегистрирован (тот же ответ что для wrong OTP)
+- `POST /auth/sign-in/phone` — **до подтверждения владения** — единый `401 InvalidCredentials` (тот же ответ что для wrong OTP); **после** предъявления валидного `verificationToken` для подтверждённого номера без аккаунта — `404 PhoneNotRegistered` (v1.12): граница не сдвинулась, клиент доказал владение номером, и UI честно предлагает регистрацию
 - `POST /auth/otp/send { purpose: 'sign-in' }` — **всегда 200** silently если target не существует
 - `POST /auth/verify-email/resend` — **всегда 202**
 
@@ -605,3 +618,5 @@ type UserStatusType = 'pending_verification' | 'active' | 'suspended' | 'deleted
 Бэк ведёт свой changelog в [`njs-server` `docs/DEVELOPER_GUIDE.md`](https://github.com/ivatutin/njs-server/blob/main/docs/DEVELOPER_GUIDE.md). Сверяйся с ним при апгрейдах.
 
 **Синхронизация 16.10.2026 (контракт Auth v1.4):** добавлен звонковый канал подтверждения телефона (v1.2) и `POST /users/me/logout-all` (v1.4); в таблицу реестра внесены коды v1.1 (`InvalidToken`, `InvalidContacts`, `UserNotFound`), у `SocialAuthFailed` статус исправлен на 422 (v1.3); раздел «Auth endpoints planned» получил ✅ по реализованным на backend эндпоинтам, Phase 3 помечена как вне объёма Auth v1; снят абзац про MSW-моки (бэкенд готов, моков нет); уточнено, что в поле `error` уходит контрактный код, а не имя класса.
+
+**Синхронизация 23.12.2026 (контракт Auth v1.12):** раздел «Account security» приведён к v1.9/v1.10 (мастер из двух шагов `verify-old`/`resend`/`status`, `method` в `request`, `newCode?` в `verify`, TTL 10 мин); таблица реестра дополнена кодами v1.8–v1.12 (`Unauthorized`, `PhoneAuthDisabled`, `VerificationChannelDisabled`, `SettingInvalid`, `SettingConflict`, `CallVerificationPending`, `OldContactNotVerified`, `PhoneNotRegistered`), `ChangeTokenExpired` — 10 мин; anti-enumeration дополнен семантикой `PhoneNotRegistered`; коды v1.11 (`StreamerRequest*`) и видео-коды в шаблон не переносятся. Зеркальные разделы `njs-server` — по согласованию с бэк-сессией.

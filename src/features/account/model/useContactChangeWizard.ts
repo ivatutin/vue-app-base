@@ -44,7 +44,7 @@ function telHref (number: string | null): string | undefined {
  * `actions`, поэтому `features/account` остаётся независимой от `processes`
  * (запрещено `import-rules.test.ts` + локальное ESLint-правило).
  *
- * Перенесено из `videano-front` (`app/features/account/model/useContactChangeWizard.ts`).
+ * Перенесено из продуктового репозитория (features/account, порт синхронизации v1.12).
  */
 export function useContactChangeWizard (options: ContactChangeWizardOptions) {
   const actions = options.actions

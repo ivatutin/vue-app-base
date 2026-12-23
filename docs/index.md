@@ -31,6 +31,8 @@
 - [adr/0014-brand-emerald-surface-elevation.md](adr/0014-brand-emerald-surface-elevation.md) — brand indigo → emerald (AA/AAA), фикс Tailwind v4 border-color, hairline-границы, surface/elevation модель и токен `--sidebar` (amends ADR-0009)
 - [adr/0015-data-table-tanstack.md](adr/0015-data-table-tanstack.md) — DataTable на headless @tanstack/vue-table: презентационная обёртка в shared/ui/base, состояния/сортировка/выбор/пагинация, Linear-разметка
 - [adr/0016-failure-classification-and-bootstrap-outcomes.md](adr/0016-failure-classification-and-bootstrap-outcomes.md) — классификация отказов (offline/network/timeout/server/auth/contract), таймаут HTTP-клиента, три исхода bootstrap и ожидание сессии в router-guard
+- [adr/0017-contact-change-wizard.md](adr/0017-contact-change-wizard.md) — мастер смены контакта (контракт v1.10): шаги form → old → new, `changeToken` в sessionStorage (TTL 10 мин), поллинг звонков, `clearSessionState` после отзыва доступа, слой `features/account` с `actions`-prop
+- [adr/0026-product-settings-phone-channels.md](adr/0026-product-settings-phone-channels.md) — настройки телефонных каналов (контракт v1.9): `entities/settings`, effective-флаги, гейтинг вкладок/каналов, `/admin/settings` с оптимистичной блокировкой `version`
 
 ## Сделать конкретную задачу (How-to)
 
