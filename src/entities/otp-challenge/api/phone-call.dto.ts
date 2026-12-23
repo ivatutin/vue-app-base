@@ -19,8 +19,11 @@ export type StartPhoneCallBodyDto = z.infer<typeof startPhoneCallBodyDtoSchema>
 /**
  * Ответ `POST /auth/phone/call`. `method: 'call'` — поле ответа бэкенда (в тексте
  * контракта не описано: контракт фиксирует пути, семантику и коды, а поля DTO живут
- * в спецификации). Окно на звонок — 5 минут, `otpFallback` разрешает запросить SMS
- * тем же номером.
+ * в спецификации). Окно на звонок — 5 минут.
+ *
+ * `otpFallback` — вычисляемое поле (контракт v1.9, ADR-0026): `false`, когда канал
+ * «код по SMS» выключен настройками. Форма поля не менялась, меняется только значение,
+ * поэтому DTO принимает `boolean`, а не `literal(true)`.
  */
 export const phoneCallChallengeDtoSchema = z.object({
   challengeId: z.string().min(1),
@@ -29,7 +32,7 @@ export const phoneCallChallengeDtoSchema = z.object({
   callTo: z.string().min(1),
   expiresAt: z.coerce.date(),
   cooldownSeconds: z.number().int().nonnegative(),
-  otpFallback: z.literal(true),
+  otpFallback: z.boolean(),
 })
 
 export type PhoneCallChallengeDto = z.infer<typeof phoneCallChallengeDtoSchema>

@@ -57,6 +57,19 @@ describe('phone-call api', () => {
     await expect(startPhoneCall(PHONE, 'sign-up')).rejects.toThrow()
   })
 
+  it('startPhoneCall: otpFallback=false принимается (контракт v1.9 — SMS выключен)', async () => {
+    // До v1.9 поле было `z.literal(true)`: при выключенном SMS бэкенд отдаёт
+    // `false`, и схема валила ответ — пользователь видел «Что-то пошло не так».
+    // В домен `otpFallback` не попадает (признак ответа, UI гейтится settings) —
+    // важно только, что DTO-валидация проходит.
+    const { post } = stub({ post: async () => ({ ...challengeDto, otpFallback: false }) })
+
+    const challenge = await startPhoneCall(PHONE, 'sign-up')
+
+    expect(post).toHaveBeenCalled()
+    expect(challenge.challengeId).toBe('call_1')
+  })
+
   it('getPhoneCallStatus: GET с закодированным id, отсутствующие поля → null', async () => {
     const { get } = stub({ get: async () => ({ challengeId: 'call 1', status: 'pending' }) })
 

@@ -1,6 +1,7 @@
 import type { OtpVerification, PhoneCallChallenge } from '../schema/otp-challenge.schema'
 import type { OtpPurpose } from '@/shared/model/otp'
-import { ErrorCode, getErrorMessage, matchError } from '@/shared/api'
+import { ErrorCode, getErrorMessage, getRetryAfter, matchError } from '@/shared/api'
+import { formatRetryAfter } from '@/shared/lib/format'
 import { getPhoneCallStatus, startPhoneCall } from '../api'
 
 /**
@@ -220,6 +221,11 @@ export const usePhoneCallStore = defineStore('phone-call', () => {
     error.value = getErrorMessage(err)
 
     if (matchError(err, ErrorCode.OTP_RATE_LIMITED)) {
+      // Конкретное время ожидания вместо «слишком часто» (ADR-0011, поправка 27.10.2026).
+      const retryAfter = getRetryAfter(err)
+      if (typeof retryAfter === 'number' && retryAfter > 0) {
+        error.value = `Слишком много запросов — повторить можно ${formatRetryAfter(retryAfter)}`
+      }
       state.value = 'rateLimited'
       return
     }

@@ -1,6 +1,7 @@
 import type { OtpChallenge, OtpVerification } from '../schema/otp-challenge.schema'
 import type { OtpPurpose } from '@/shared/model/otp'
 import { ErrorCode, getErrorMessage, getRetryAfter, HttpError, matchError } from '@/shared/api'
+import { formatRetryAfter } from '@/shared/lib/format'
 import { sendOtp, verifyOtp } from '../api'
 
 /**
@@ -196,6 +197,8 @@ export const useOtpChallengeStore = defineStore('otp-challenge', () => {
 
     if (matchError(err, ErrorCode.OTP_RATE_LIMITED)) {
       const retryAfter = getRetryAfter(err) ?? 0
+      // Конкретное время ожидания вместо «слишком часто» (ADR-0011, поправка 27.10.2026).
+      error.value = `Слишком много запросов — повторить можно ${formatRetryAfter(retryAfter)}`
       retryAfterSeconds.value = retryAfter
       cooldownUntil.value = Date.now() + retryAfter * 1000
       now.value = Date.now()

@@ -126,7 +126,7 @@ describe('usePhoneCallStore', () => {
     expect(store.canRestart).toBe(true)
   })
 
-  it('rateLimited на старте: текст из реестра, опрос не запускается', async () => {
+  it('rateLimited на старте: время ожидания из retryAfter, опрос не запускается', async () => {
     startMock.mockRejectedValue(
       new HttpError(422, 'Domain', ErrorCode.OTP_RATE_LIMITED, 'raw', { retryAfter: 42 }),
     )
@@ -135,7 +135,7 @@ describe('usePhoneCallStore', () => {
     await expect(store.start('+79991234567', 'sign-in')).rejects.toThrow()
 
     expect(store.state).toBe('rateLimited')
-    expect(store.error).toBe('Слишком частые запросы кода. Подождите немного')
+    expect(store.error).toBe('Слишком много запросов — повторить можно через 42 сек')
 
     await vi.advanceTimersByTimeAsync(POLL * 3)
     expect(statusMock).not.toHaveBeenCalled()

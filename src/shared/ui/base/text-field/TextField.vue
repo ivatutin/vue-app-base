@@ -40,6 +40,16 @@
     required?: boolean
     autocomplete?: string
     size?: Size
+    /** Поле только для чтения (паттерн `contactUnlocked` — защита от автозаполнения паролей). */
+    readonly?: boolean
+    /** Виртуальная клавиатура на мобильных (`tel`, `numeric`, ...). */
+    inputmode?: 'text' | 'tel' | 'email' | 'numeric' | 'decimal' | 'search' | 'url' | 'none'
+    /** Явный aria-label, когда видимой подписи нет. */
+    ariaLabel?: string
+    /** Подсказка под полем — экспонируется в `aria-describedby` вместе с текстом ошибки. */
+    hint?: string
+    maxlength?: number | string
+    min?: number | string
   }>(), {
     modelValue: '',
     type: 'text',
@@ -48,7 +58,11 @@
     required: false,
   })
 
-  const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+  const emit = defineEmits<{
+    'update:modelValue': [value: string]
+    'blur': []
+    'focus': []
+  }>()
 
   const hasFormContext = inject(FORM_CONTEXT_KEY, false)
   const useVeeField = Boolean(props.name) && hasFormContext
@@ -81,10 +95,20 @@
 
   function onBlur () {
     field?.handleBlur()
+    emit('blur')
+  }
+
+  function onFocus () {
+    emit('focus')
   }
 
   const id = useId()
+  const hintId = computed(() => (props.hint ? `${id}-hint` : undefined))
   const errorId = computed(() => (currentError.value ? `${id}-error` : undefined))
+  const describedBy = computed(() => {
+    const ids = [errorId.value, hintId.value].filter(Boolean)
+    return ids.length > 0 ? ids.join(' ') : undefined
+  })
 
   const heightClass = computed(() => ({
     sm: 'h-9',
@@ -107,24 +131,33 @@
     </Label>
     <Input
       :id="id"
-      :aria-describedby="errorId"
+      :aria-describedby="describedBy"
       :aria-invalid="currentError ? true : undefined"
+      :aria-label="ariaLabel"
       :autocomplete="autocomplete"
       :class="cn(
         heightClass,
         currentError && 'border-error focus-visible:ring-error',
       )"
       :disabled="disabled"
+      :inputmode="inputmode"
+      :maxlength="maxlength"
+      :min="min"
       :model-value="currentValue"
       :name="name"
       :placeholder="placeholder"
+      :readonly="readonly"
       :required="required"
       :type="type"
       @blur="onBlur"
+      @focus="onFocus"
       @update:model-value="(value) => onInput(String(value))"
     />
     <p v-if="currentError" :id="errorId" class="text-xs text-error">
       {{ currentError }}
+    </p>
+    <p v-if="hint" :id="hintId" class="text-xs text-muted-foreground">
+      {{ hint }}
     </p>
   </div>
 </template>
