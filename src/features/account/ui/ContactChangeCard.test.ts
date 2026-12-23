@@ -2,7 +2,7 @@ import type { ContactChangeActions } from '../model/useContactChangeWizard'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchContactChangeStatus, useContactChangeStore } from '@/entities/contact-change'
+import { type ContactChangeStatusDto, fetchContactChangeStatus, useContactChangeStore } from '@/entities/contact-change'
 import { fetchPublicSettings } from '@/entities/settings/api/settings.api'
 import { HttpError } from '@/shared/api'
 import ContactChangeCard from './ContactChangeCard.vue'
@@ -29,14 +29,14 @@ let actions: ContactChangeActions
 
 const wrappers: Array<ReturnType<typeof mount>> = []
 
-const STATUS = {
-  channel: 'email' as const,
-  newMethod: 'otp' as const,
-  oldMethod: 'otp' as const,
+const STATUS: ContactChangeStatusDto = {
+  channel: 'email',
+  newMethod: 'otp',
+  oldMethod: 'otp',
   requiresOldChallenge: true,
-  newStatus: 'code' as const,
-  oldStatus: 'code' as const,
-  changeStatus: 'pending' as const,
+  newStatus: 'code',
+  oldStatus: 'code',
+  changeStatus: 'pending',
   oldVerified: false,
   newVerified: false,
   newTargetMasked: 'n***@example.com',
@@ -221,5 +221,45 @@ describe('ContactChangeCard: сценарий смены контакта', () =
     await flushPromises()
     expect(mockedCancel).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('Продолжить')
+  })
+
+  it('мастер не вызывает dev-warn TextField (поля без name)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(warn).not.toHaveBeenCalled()
+    wrapper.unmount()
+    wrappers.splice(wrappers.indexOf(wrapper), 1)
+    warn.mockRestore()
+  })
+
+  it('звонковый шаг: поллинг статуса подтверждает смену автоматически', async () => {
+    const store = useContactChangeStore()
+    store.startChallenge(requestChallenge({ requiresOldChallenge: false, newMethod: 'call', newCallTo: '+7 (800) 500-8275' }))
+
+    // Первый опрос стартует сразу после mount — держим его на промисе,
+    // чтобы проверить рендер шага до подтверждения.
+    let resolveStatus: ((value: ContactChangeStatusDto) => void) | null = null
+    mockedStatus.mockImplementation(() => new Promise(resolve => {
+      resolveStatus = resolve
+    }))
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Позвоните с номера')
+    expect(wrapper.text()).toContain('+7 (800) 500-8275')
+
+    resolveStatus!({
+      ...STATUS,
+      requiresOldChallenge: false,
+      newMethod: 'call',
+      newStatus: 'verified',
+    })
+    await flushPromises()
+
+    expect(mockedVerify).toHaveBeenCalledWith({ newCode: undefined })
+    expect(routerReplace).toHaveBeenCalledWith('/auth/login')
   })
 })

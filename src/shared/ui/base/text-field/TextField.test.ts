@@ -1,5 +1,8 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { z } from 'zod'
+import Form from '../form/Form.vue'
 import TextField from './TextField.vue'
 
 describe('TextField', () => {
@@ -77,5 +80,49 @@ describe('TextField', () => {
     expect(wrapper.emitted('focus')).toBeTruthy()
     await wrapper.find('input').trigger('blur')
     expect(wrapper.emitted('blur')).toBeTruthy()
+  })
+})
+
+describe('TextField — vee-режим (:name внутри <Form :schema>)', () => {
+  const harness = defineComponent({
+    components: { Form, TextField },
+    setup: () => ({ schema: z.object({ email: z.email('Некорректный email') }) }),
+    template: `
+      <Form :schema="schema">
+        <TextField name="email" label="Email" />
+      </Form>
+    `,
+  })
+
+  it('значение течёт через field, update:modelValue не эмитится', async () => {
+    const wrapper = mount(harness)
+    await vi.waitFor(() => {
+      expect(wrapper.find('input').exists()).toBe(true)
+    })
+
+    await wrapper.find('input').setValue('user@example.com')
+
+    expect(wrapper.findComponent(TextField).emitted('update:modelValue')).toBeUndefined()
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('user@example.com')
+  })
+
+  it('blur зовёт field.handleBlur и эмитит blur (vee-режим не ломает событие)', async () => {
+    const wrapper = mount(harness)
+    const field = wrapper.findComponent(TextField)
+
+    await wrapper.find('input').trigger('blur')
+
+    // emit обязателен: страницы опираются на него (паттерн unlock по фокусу).
+    expect(field.emitted('blur')).toBeTruthy()
+  })
+
+  it('dev-warn: :name вне <Form :schema> пишет в console.warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mount(TextField, { props: { modelValue: '', name: 'contact-change-new-value' } })
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('[TextField] name="contact-change-new-value" используется без <Form :schema>'),
+    )
+    warn.mockRestore()
   })
 })
