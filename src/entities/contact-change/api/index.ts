@@ -1,19 +1,34 @@
-import { getHttpClient } from '@/shared/api'
+import { getHttpClient, parseDto } from '@/shared/api'
 import {
   cancelContactChangeBodyDtoSchema,
+  confirmOldContactBodyDtoSchema,
+  type ConfirmOldContactResponseDto,
+  confirmOldContactResponseDtoSchema,
+  type ContactChangeStatusDto,
+  contactChangeStatusResponseDtoSchema,
   type ContactChannel,
+  type ContactVerificationMethod,
   requestContactChangeBodyDtoSchema,
   type RequestContactChangeResponseDto,
   requestContactChangeResponseDtoSchema,
+  resendContactChangeBodyDtoSchema,
+  type ResendContactChangeResponseDto,
+  resendContactChangeResponseDtoSchema,
   verifyContactChangeBodyDtoSchema,
 } from './contact-change.dto'
 
-export type { ContactChannel } from './contact-change.dto'
+export type {
+  ContactChangeStatusDto,
+  ContactChannel,
+  ContactVerificationMethod,
+} from './contact-change.dto'
 
 export interface RequestContactChangeInput {
   channel: ContactChannel
   /** Новое значение: email (нормализуется бэкендом в lowercase) или телефон (E.164). */
   newValue: string
+  /** Способ подтверждения нового контакта (только `channel: 'phone'`; email — всегда код). */
+  method?: ContactVerificationMethod
 }
 
 export interface ContactChangeChallenge extends RequestContactChangeResponseDto {
@@ -27,7 +42,7 @@ export interface ContactChangeChallenge extends RequestContactChangeResponseDto 
  * Требует `X-Reauth-Token` (одноразовый, из `POST /auth/reauth`). Код приходит на **новое**
  * значение, а при `requiresOldChallenge` — ещё и на старое. Повторный `request` при
  * активной смене отвечает `422 ContactChangeAlreadyPending`: перевыпуск кода делается
- * только через `cancel` → `request` (см. `requestContactChangeFlow`).
+ * через `resend` (новый контакт) или `cancel` → `request`.
  */
 export async function requestContactChange (
   reauthToken: string,
@@ -38,17 +53,15 @@ export async function requestContactChange (
     headers: { 'X-Reauth-Token': reauthToken },
   })
 
-  const parsed = requestContactChangeResponseDtoSchema.safeParse(raw)
-  if (!parsed.success) {
-    throw parsed.error
-  }
+  const parsed = parseDto(requestContactChangeResponseDtoSchema, raw)
 
-  return { ...parsed.data, channel: body.channel, newValue: body.newValue }
+  return { ...parsed, channel: body.channel, newValue: body.newValue }
 }
 
 export interface VerifyContactChangeInput {
   changeToken: string
-  newCode: string
+  /** Обязателен только при `newMethod: 'otp'` (звонок подтверждается опросом). */
+  newCode?: string
   /** Только когда `request` вернул `requiresOldChallenge: true`. */
   oldCode?: string
 }
@@ -75,4 +88,46 @@ export async function verifyContactChange (input: VerifyContactChangeInput): Pro
 export async function cancelContactChange (changeToken: string): Promise<void> {
   const body = cancelContactChangeBodyDtoSchema.parse({ changeToken })
   await getHttpClient().post<void>('/users/me/contact-change/cancel', body)
+}
+
+/**
+ * `GET /users/me/contact-change/:changeToken/status` (контракт v1.9) — поллинг
+ * звонковых челленджей и восстановление шага мастера после перезагрузки вкладки.
+ */
+export async function fetchContactChangeStatus (changeToken: string): Promise<ContactChangeStatusDto> {
+  const raw = await getHttpClient().get<unknown>(
+    `/users/me/contact-change/${encodeURIComponent(changeToken)}/status`,
+  )
+  return parseDto(contactChangeStatusResponseDtoSchema, raw)
+}
+
+export interface ConfirmOldContactInput {
+  changeToken: string
+  /** Нужен только при `oldMethod: 'otp'` (звонок подтверждается опросом). */
+  oldCode?: string
+}
+
+/**
+ * `POST /users/me/contact-change/verify-old` (контракт v1.10) — шаг 1 мастера:
+ * подтверждение **только текущего** контакта. Идемпотентен.
+ */
+export async function confirmOldContact (
+  input: ConfirmOldContactInput,
+): Promise<ConfirmOldContactResponseDto> {
+  const body = confirmOldContactBodyDtoSchema.parse(input)
+  const raw = await getHttpClient().post<unknown>('/users/me/contact-change/verify-old', body)
+  return parseDto(confirmOldContactResponseDtoSchema, raw)
+}
+
+/**
+ * `POST /users/me/contact-change/resend` (контракт v1.10) — перевыпуск подтверждения
+ * **нового** контакта (код письмом/SMS либо новый звонок), без отмены смены.
+ * Лимиты OTP действуют (`422 OtpRateLimited`, `details.retryAfter`).
+ */
+export async function resendContactChange (
+  changeToken: string,
+): Promise<ResendContactChangeResponseDto> {
+  const body = resendContactChangeBodyDtoSchema.parse({ changeToken })
+  const raw = await getHttpClient().post<unknown>('/users/me/contact-change/resend', body)
+  return parseDto(resendContactChangeResponseDtoSchema, raw)
 }

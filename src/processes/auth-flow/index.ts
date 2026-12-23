@@ -1,7 +1,9 @@
 export {
   cancelContactChangeFlow,
+  confirmOldContactFlow,
   requestContactChangeFlow,
   type RequestContactChangeFlowInput,
+  resendContactChangeFlow,
   verifyContactChangeFlow,
 } from './change-contact-flow'
 export { changePasswordFlow } from './change-password-flow'

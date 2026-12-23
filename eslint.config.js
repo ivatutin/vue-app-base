@@ -41,4 +41,20 @@ export default [
       '@typescript-eslint/no-misused-promises': 'error',
     },
   },
+
+  /**
+   * FSD-граница `features → processes`: слой features получает оркестрацию
+   * через `actions`-prop от страницы, а не импортом сценариев напрямую.
+   * Архитектурный тест `import-rules.test.ts` уже запрещает это правилом
+   * «нижние слои не знают про верхние» — здесь дополнительный барьер на
+   * уровне ESLint (включая `import type`).
+   */
+  {
+    files: ['src/features/**/*.ts', 'src/features/**/*.vue'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: ['@/processes/*'],
+      }],
+    },
+  },
 ]

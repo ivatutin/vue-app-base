@@ -9,7 +9,9 @@ import { useUserStore } from '@/entities/user'
 import { ErrorCode, HttpError, session, setHttpClient } from '@/shared/api'
 import {
   cancelContactChangeFlow,
+  confirmOldContactFlow,
   requestContactChangeFlow,
+  resendContactChangeFlow,
   verifyContactChangeFlow,
 } from './change-contact-flow'
 
@@ -37,10 +39,25 @@ function challenge (overrides: Partial<ContactChangeChallenge> = {}): ContactCha
     requiresOldChallenge: false,
     oldChallengeId: null,
     newChallengeId: 'new-1',
+    newMethod: 'otp',
+    oldMethod: null,
+    newCallTo: null,
+    oldCallTo: null,
     channel: 'email',
     newValue: 'new@example.test',
     ...overrides,
   }
+}
+
+const REQUEST_RESPONSE = {
+  changeToken: 'ct-1',
+  requiresOldChallenge: false,
+  oldChallengeId: null,
+  newChallengeId: 'new-1',
+  newMethod: 'otp',
+  oldMethod: null,
+  newCallTo: null,
+  oldCallTo: null,
 }
 
 function pendingError (): HttpError {
@@ -78,7 +95,7 @@ describe('requestContactChangeFlow', () => {
       if (path === '/auth/reauth') {
         return { reauthToken: 'rt-1', expiresAt: new Date().toISOString() }
       }
-      return { changeToken: 'ct-1', requiresOldChallenge: false, oldChallengeId: null, newChallengeId: 'new-1' }
+      return REQUEST_RESPONSE
     })
     setHttpClient({ post, get: vi.fn() } as unknown as HttpClient)
     const store = useContactChangeStore()
@@ -92,6 +109,30 @@ describe('requestContactChangeFlow', () => {
     expect(store.stage).toBe('codes')
     expect(store.changeToken).toBe('ct-1')
     expect(store.newValue).toBe('new@example.test')
+  })
+
+  it('method уходит в request только для phone (контракт v1.9)', async () => {
+    const post = vi.fn(async (path: string, body?: unknown) => {
+      if (path === '/auth/reauth') {
+        return { reauthToken: 'rt-1', expiresAt: new Date().toISOString() }
+      }
+      void body
+      return { ...REQUEST_RESPONSE, newMethod: 'call', newCallTo: '+7 (800) 500-8275' }
+    })
+    setHttpClient({ post, get: vi.fn() } as unknown as HttpClient)
+
+    await requestContactChangeFlow({
+      currentPassword: 'old-password',
+      channel: 'phone',
+      newValue: '+79991234567',
+      method: 'call',
+    })
+
+    expect(post.mock.calls[1]![1]).toEqual({
+      channel: 'phone',
+      newValue: '+79991234567',
+      method: 'call',
+    })
   })
 
   it('AlreadyPending: cancel прежней смены → новый reauth → повторный request', async () => {
@@ -112,7 +153,7 @@ describe('requestContactChangeFlow', () => {
       if (requestCount === 1) {
         throw pendingError()
       }
-      return { changeToken: 'ct-new', requiresOldChallenge: true, oldChallengeId: 'old-2', newChallengeId: 'new-2' }
+      return { ...REQUEST_RESPONSE, changeToken: 'ct-new', requiresOldChallenge: true, oldChallengeId: 'old-2', newChallengeId: 'new-2' }
     })
     setHttpClient({ post, get: vi.fn() } as unknown as HttpClient)
 
@@ -191,6 +232,71 @@ describe('verifyContactChangeFlow', () => {
     expect(store.stage).toBe('codes')
     expect(store.changeToken).toBe('ct-1')
     expect(auth.accessToken).toBe('access-1')
+  })
+
+  it('звонковый челлендж: verify без newCode (контракт v1.9)', async () => {
+    const post = vi.fn(async () => undefined)
+    setHttpClient({ post, get: vi.fn() } as unknown as HttpClient)
+    const store = useContactChangeStore()
+    store.startChallenge(challenge({ newMethod: 'call', newCallTo: '+7 (800) 500-8275' }))
+    useAuthStore().applyTokenPair(TOKENS)
+
+    await verifyContactChangeFlow({})
+
+    expect(post).toHaveBeenCalledWith('/users/me/contact-change/verify', {
+      changeToken: 'ct-1',
+    })
+    expect(store.stage).toBe('idle')
+  })
+})
+
+describe('confirmOldContactFlow (шаг 1 мастера, контракт v1.10)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('verify-old с кодом, store.markOldVerified переключает шаг', async () => {
+    const post = vi.fn(async () => ({ oldVerified: true, alreadyVerified: false }))
+    setHttpClient({ post, get: vi.fn() } as unknown as HttpClient)
+    const store = useContactChangeStore()
+    store.startChallenge(challenge({ requiresOldChallenge: true }))
+
+    await confirmOldContactFlow({ oldCode: '654321' })
+
+    expect(post).toHaveBeenCalledWith('/users/me/contact-change/verify-old', {
+      changeToken: 'ct-1',
+      oldCode: '654321',
+    })
+    expect(store.oldVerified).toBe(true)
+    expect(store.step).toBe('new')
+  })
+
+  it('без активной смены — ошибка', async () => {
+    await expect(confirmOldContactFlow({})).rejects.toThrow('Нет активной смены контакта')
+  })
+})
+
+describe('resendContactChangeFlow (контракт v1.10)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('resend обновляет номер звонка в сторе', async () => {
+    const post = vi.fn(async () => ({
+      newChallengeId: 'new-2',
+      newMethod: 'call',
+      newCallTo: '+7 (800) 500-9999',
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    }))
+    setHttpClient({ post, get: vi.fn() } as unknown as HttpClient)
+    const store = useContactChangeStore()
+    store.startChallenge(challenge({ newMethod: 'call' }))
+
+    const callTo = await resendContactChangeFlow()
+
+    expect(post).toHaveBeenCalledWith('/users/me/contact-change/resend', { changeToken: 'ct-1' })
+    expect(callTo).toBe('+7 (800) 500-9999')
+    expect(store.newCallTo).toBe('+7 (800) 500-9999')
   })
 })
 

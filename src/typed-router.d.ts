@@ -21,8 +21,7 @@ declare module 'vue-router/auto-routes' {
     '/': RouteRecordInfo<'/', '/', Record<never, never>, Record<never, never>>,
     'not-found': RouteRecordInfo<'not-found', '/:path(.*)', { path: ParamValue<true> }, { path: ParamValue<false> }>,
     '/account/profile': RouteRecordInfo<'/account/profile', '/account/profile', Record<never, never>, Record<never, never>>,
-    '/account/security': RouteRecordInfo<'/account/security', '/account/security', Record<never, never>, Record<never, never>, '/account/security/ui/ContactChangeCard'>,
-    '/account/security/ui/ContactChangeCard': RouteRecordInfo<'/account/security/ui/ContactChangeCard', '/account/security/ui/ContactChangeCard', Record<never, never>, Record<never, never>>,
+    '/account/security': RouteRecordInfo<'/account/security', '/account/security', Record<never, never>, Record<never, never>>,
     '/admin/settings': RouteRecordInfo<'/admin/settings', '/admin/settings', Record<never, never>, Record<never, never>>,
     '/auth/forgot-password': RouteRecordInfo<'/auth/forgot-password', '/auth/forgot-password', Record<never, never>, Record<never, never>>,
     '/auth/login': RouteRecordInfo<'/auth/login', '/auth/login', Record<never, never>, Record<never, never>>,
@@ -65,11 +64,7 @@ declare module 'vue-router/auto-routes' {
       views: never
     }
     'src/pages/account/security/ui/SecurityPage.vue': {
-      routes: '/account/security' | '/account/security/ui/ContactChangeCard' | '/account/security/ui'
-      views: 'default'
-    }
-    'src/pages/account/security/ui/ContactChangeCard.vue': {
-      routes: '/account/security/ui/ContactChangeCard'
+      routes: '/account/security'
       views: never
     }
     'src/pages/admin/settings/ui/AdminSettingsPage.vue': {

@@ -1,8 +1,11 @@
 import { requestReauth } from '@/entities/auth'
 import {
   cancelContactChange,
+  confirmOldContact,
   type ContactChannel,
+  type ContactVerificationMethod,
   requestContactChange,
+  resendContactChange,
   useContactChangeStore,
   verifyContactChange,
 } from '@/entities/contact-change'
@@ -14,12 +17,15 @@ export interface RequestContactChangeFlowInput {
   currentPassword: string
   channel: ContactChannel
   newValue: string
+  /** Способ подтверждения нового контакта (только `channel: 'phone'`; email — всегда код). */
+  method?: ContactVerificationMethod
 }
 
 async function requestWith (reauthToken: string, input: RequestContactChangeFlowInput) {
   return requestContactChange(reauthToken, {
     channel: input.channel,
     newValue: input.newValue,
+    ...(input.method ? { method: input.method } : {}),
   })
 }
 
@@ -28,9 +34,9 @@ async function requestWith (reauthToken: string, input: RequestContactChangeFlow
  *
  * Два неочевидных места, оба из контракта:
  * 1. `422 ContactChangeAlreadyPending` **не** решается повтором: перевыпуск кода — это
- *    `cancel` → `request`. Поэтому держим `changeToken` активной смены в
- *    `useContactChangeStore`; без него (страница перезагружена) отменять нечего, и
- *    ошибка уходит пользователю как есть.
+ *    `resend` (новый контакт) или `cancel` → `request`. Поэтому держим `changeToken`
+ *    активной смены в `useContactChangeStore`; без него (страница перезагружена)
+ *    отменять нечего, и ошибка уходит пользователю как есть.
  * 2. `reauthToken` **одноразовый** (расходуется на первом `request`), поэтому после
  *    `cancel` пароль подтверждаем заново — иначе бэкенд ответит `401 ReauthTokenInvalid`.
  *    Пароль не кэшируем: он приходит аргументом и живёт в замыкании флоу.
@@ -58,15 +64,52 @@ export async function requestContactChangeFlow (
 }
 
 /**
- * Подтвердить смену: `verify` применяет контакт и **отзывает доступ** (сессии Keycloak +
- * метка по `sub`), поэтому дальше нужен только вход заново.
+ * Шаг 1 мастера (контракт v1.10): подтвердить **только текущий** контакт.
+ * `oldCode` нужен при `oldMethod: 'otp'`; при звонке кода нет (бэкенд спрашивает
+ * провайдера). Идемпотентно; `422 CallVerificationPending` пробрасывается —
+ * мастер показывает hint и продолжает опрос.
+ */
+export async function confirmOldContactFlow (input: { oldCode?: string }): Promise<void> {
+  const store = useContactChangeStore()
+  const changeToken = store.changeToken
+  if (!changeToken) {
+    throw new Error('Нет активной смены контакта')
+  }
+
+  await confirmOldContact({ changeToken, ...(input.oldCode ? { oldCode: input.oldCode } : {}) })
+
+  store.markOldVerified()
+}
+
+/**
+ * Перевыпуск подтверждения **нового** контакта (контракт v1.10) — без отмены смены.
+ * Ответ несёт новый `newCallTo` (если способ — звонок).
+ */
+export async function resendContactChangeFlow (): Promise<string | null> {
+  const store = useContactChangeStore()
+  const changeToken = store.changeToken
+  if (!changeToken) {
+    throw new Error('Нет активной смены контакта')
+  }
+
+  const result = await resendContactChange(changeToken)
+  store.applyResend(result.newCallTo)
+
+  return result.newCallTo
+}
+
+/**
+ * Шаг 2 мастера: применить смену. `newCode` обязателен только при `newMethod: 'otp'`
+ * (звонок подтверждается опросом).
  *
- * Успех: локальная сессия сбрасывается здесь же — иначе guard успел бы дёрнуть `/users/me`
- * уже отозванным токеном. `503` — «ничего не применено», `changeToken` жив: сессию не
- * трогаем, повтор безопасен (уважаем `Retry-After`). Ошибки не глотаем.
+ * Успех: `verify` применяет контакт и **отзывает доступ** (сессии Keycloak + метка по
+ * `sub`), поэтому дальше нужен только вход заново. Локальная сессия сбрасывается здесь
+ * же — иначе guard успел бы дёрнуть `/users/me` уже отозванным токеном. `503` — «ничего
+ * не применено», `changeToken` жив: сессию не трогаем, повтор безопасен (уважаем
+ * `Retry-After`). Ошибки не глотаем.
  */
 export async function verifyContactChangeFlow (codes: {
-  newCode: string
+  newCode?: string
   oldCode?: string
 }): Promise<void> {
   const store = useContactChangeStore()
@@ -77,7 +120,7 @@ export async function verifyContactChangeFlow (codes: {
 
   await verifyContactChange({
     changeToken,
-    newCode: codes.newCode,
+    ...(codes.newCode ? { newCode: codes.newCode } : {}),
     ...(codes.oldCode ? { oldCode: codes.oldCode } : {}),
   })
 

@@ -17,7 +17,17 @@
  */
   import { useNotificationStore } from '@/entities/notification'
   import { useUserStore } from '@/entities/user'
-  import { changePasswordFlow, logoutAllFlow, setPasswordFlow } from '@/processes/auth-flow'
+  import { type ContactChangeActions, ContactChangeCard, type ContactChangeRequestInput } from '@/features/account'
+  import {
+    cancelContactChangeFlow,
+    changePasswordFlow,
+    confirmOldContactFlow,
+    logoutAllFlow,
+    requestContactChangeFlow,
+    resendContactChangeFlow,
+    setPasswordFlow,
+    verifyContactChangeFlow,
+  } from '@/processes/auth-flow'
   import { ErrorCode, getErrorMessage, matchError } from '@/shared/api'
   import { passwordSchema } from '@/shared/model/credentials'
   import {
@@ -31,7 +41,6 @@
     Spacer,
   } from '@/shared/ui/base'
   import { PhoneVerificationForm } from '@/widgets/phone-verification'
-  import ContactChangeCard from './ContactChangeCard.vue'
 
   definePage({
     meta: {
@@ -131,6 +140,22 @@
 
   const revoking = ref(false)
   const revokeError = ref<string | null>(null)
+
+  /**
+   * Мастер смены контакта получает flow-действия от страницы (named routes, не
+   * строки): так `features/account` остаётся независимой от `processes`
+   * (запрещено `import-rules.test.ts`).
+   */
+  const contactChangeActions: ContactChangeActions = {
+    requestContactChangeFlow: (input: ContactChangeRequestInput) => requestContactChangeFlow(input),
+    confirmOldContactFlow: input => confirmOldContactFlow(input),
+    resendContactChangeFlow: async () => {
+      await resendContactChangeFlow()
+    },
+    verifyContactChangeFlow: codes => verifyContactChangeFlow(codes),
+    cancelContactChangeFlow: () => cancelContactChangeFlow(),
+    onVerified: () => router.replace({ name: '/auth/login' }),
+  }
 
   async function revokeAll (): Promise<void> {
     if (revoking.value) {
@@ -251,7 +276,7 @@
       </template>
     </Card>
 
-    <ContactChangeCard />
+    <ContactChangeCard :actions="contactChangeActions" />
 
     <Card title="Сессии">
       <p class="text-sm text-muted-foreground">
